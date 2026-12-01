@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+out/
+build/
+release/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+auth.json
+models.json
+
+# Databases & local caches
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+.pi/
+.picode/cache/
+
+# Test & coverage
+coverage/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

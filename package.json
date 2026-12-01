@@ -1,0 +1,29 @@
+{
+  "name": "picode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pi-Code: AI-Native Standalone Desktop IDE powered by Electron, Monaco, LSP, and pi-agent",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "node scripts/workspace-run.mjs typecheck",
+    "test": "vitest run --passWithNoTests",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "clean": "node scripts/workspace-run.mjs clean"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}
