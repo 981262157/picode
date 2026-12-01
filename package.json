@@ -20,10 +20,10 @@
     "clean": "node scripts/workspace-run.mjs clean"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.0.0",
-    "@types/node": "^22.15.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.8.0",
-    "vitest": "^3.1.0"
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   }
 }
