@@ -1,6 +1,7 @@
 import {
   type CreateEntryRequest,
   type CreateTerminalRequest,
+  type DeleteCustomProviderRequest,
   type DeleteEntryRequest,
   type FsWatchEvent,
   IPC_CHANNELS,
@@ -16,10 +17,15 @@ import {
   type RenameEntryRequest,
   type ResizeTerminalRequest,
   type RuntimeInfo,
+  type SaveProviderConfigRequest,
+  type SettingsState,
   type SetWorkspaceRootRequest,
   type TerminalDataEvent,
   type TerminalExitEvent,
   type TerminalInfo,
+  type TestProviderConnectionRequest,
+  type TestProviderConnectionResult,
+  type UpdateSettingsRequest,
   type WorkspaceInfo,
   type WriteFileRequest,
   type WriteFileResponse,
@@ -84,6 +90,18 @@ const bridge: PicodeBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_EXIT, handler);
     };
   },
+  getSettingsState: (): Promise<SettingsState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_STATE),
+  saveProviderConfig: (req: SaveProviderConfigRequest): Promise<SettingsState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SAVE_PROVIDER, req),
+  deleteCustomProvider: (req: DeleteCustomProviderRequest): Promise<SettingsState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_DELETE_PROVIDER, req),
+  testProviderConnection: (
+    req: TestProviderConnectionRequest,
+  ): Promise<TestProviderConnectionResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, req),
+  updateSettings: (req: UpdateSettingsRequest): Promise<SettingsState> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, req),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

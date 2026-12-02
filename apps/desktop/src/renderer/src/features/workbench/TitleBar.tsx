@@ -1,11 +1,14 @@
-import { FolderOpen, PanelBottom, PanelLeft } from "lucide-react";
+import { FolderOpen, PanelBottom, PanelLeft, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { t } from "../../i18n/en";
+import { useI18n } from "../../i18n";
+import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 type OpenMenuKind = "file" | "view" | null;
 
 export function TitleBar() {
+  const t = useI18n();
+  const openSettings = useSettingsStore((s) => s.openSettings);
   const [openMenu, setOpenMenu] = useState<OpenMenuKind>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -85,7 +88,7 @@ export function TitleBar() {
         </button>
 
         {openMenu === "file" && (
-          <div className="absolute top-8 left-0 z-50 w-52 rounded border border-[var(--pc-border-strong)] bg-[#252526] py-1 shadow-xl">
+          <div className="absolute top-8 left-0 z-50 w-52 rounded border border-[var(--pc-border-strong)] bg-[var(--pc-bg-menu)] py-1 shadow-xl">
             <button
               type="button"
               onClick={() => {
@@ -121,11 +124,23 @@ export function TitleBar() {
               <span>{t.menu.saveAll}</span>
               <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+Shift+S</span>
             </button>
+            <div className="my-1 border-t border-[var(--pc-border)]" />
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                openSettings("providers");
+              }}
+              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-[var(--pc-text)] hover:bg-[var(--pc-bg-selection)] hover:text-white"
+            >
+              <span>{t.menu.settings}</span>
+              <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+,</span>
+            </button>
           </div>
         )}
 
         {openMenu === "view" && (
-          <div className="absolute top-8 left-16 z-50 w-52 rounded border border-[var(--pc-border-strong)] bg-[#252526] py-1 shadow-xl">
+          <div className="absolute top-8 left-16 z-50 w-52 rounded border border-[var(--pc-border-strong)] bg-[var(--pc-bg-menu)] py-1 shadow-xl">
             <button
               type="button"
               onClick={() => {
@@ -182,6 +197,15 @@ export function TitleBar() {
           }`}
         >
           <PanelBottom className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          data-testid="open-settings-btn"
+          title={`${t.settings.title} (Ctrl+,)`}
+          onClick={() => openSettings("providers")}
+          className="rounded p-1 text-[var(--pc-text)] transition-colors hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+        >
+          <Settings className="h-3.5 w-3.5" />
         </button>
       </div>
     </header>

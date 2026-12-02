@@ -1,6 +1,6 @@
 import { File, FileCode2, FileText, Save, X } from "lucide-react";
 import { useState } from "react";
-import { t } from "../../i18n/en";
+import { useI18n } from "../../i18n";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 function renderTabIcon(relPath: string) {
@@ -26,6 +26,7 @@ function getFileName(relPath: string): string {
 }
 
 export function EditorTabs() {
+  const t = useI18n();
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const tabsByPath = useWorkspaceStore((s) => s.tabsByPath);
   const activeTabPath = useWorkspaceStore((s) => s.activeTabPath);
@@ -130,7 +131,7 @@ export function EditorTabs() {
             type="button"
             title={t.tabs.saveAllTitle}
             onClick={() => void saveAllTabs()}
-            className="mx-2 flex shrink-0 items-center gap-1 rounded-[2px] bg-[#2a2d2e] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[#37373d] hover:text-white"
+            className="mx-2 flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--pc-bg-hover)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
           >
             <Save className="h-3 w-3 text-[var(--pc-accent)]" />
             <span>
@@ -141,7 +142,7 @@ export function EditorTabs() {
       </div>
 
       {confirmClosePath && tabsByPath[confirmClosePath]?.isDirty && (
-        <div className="flex items-center justify-between border-t border-[#4b3817] bg-[#292214] px-3 py-1.5 text-xs text-[#e2c08d]">
+        <div className="flex items-center justify-between border-t border-[var(--pc-warn-border)] bg-[var(--pc-warn-bg)] px-3 py-1.5 text-xs text-[var(--pc-warn-text)]">
           <span className="truncate">
             {t.tabs.confirmDirtyPromptPrefix}{" "}
             <strong className="font-mono">{confirmClosePath}</strong>.{" "}
@@ -170,14 +171,14 @@ export function EditorTabs() {
                 setConfirmClosePath(null);
                 closeTab(path, { force: true });
               }}
-              className="rounded-[2px] bg-[#a1260d] px-2 py-0.5 text-[11px] text-white hover:bg-[#c53216]"
+              className="rounded-[2px] bg-[var(--pc-danger-btn)] px-2 py-0.5 text-[11px] text-white hover:bg-[var(--pc-danger-btn-hover)]"
             >
               {t.tabs.discard}
             </button>
             <button
               type="button"
               onClick={() => setConfirmClosePath(null)}
-              className="rounded-[2px] bg-[#2a2d2e] px-2 py-0.5 text-[11px] text-[var(--pc-text)] hover:bg-[#37373d]"
+              className="rounded-[2px] bg-[var(--pc-bg-hover)] px-2 py-0.5 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-active)]"
             >
               {t.tabs.cancel}
             </button>

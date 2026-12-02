@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { t } from "../../i18n/en";
+import { useI18n } from "../../i18n";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 type InlinePromptState =
@@ -88,7 +88,7 @@ function InlineInputRow({
         onKeyDown={(e) => {
           if (e.key === "Escape") onCancel();
         }}
-        className="w-full rounded-[2px] border border-[var(--pc-accent)] bg-[#252526] px-1.5 py-0.5 text-xs text-[var(--pc-text-bright)] outline-none"
+        className="w-full rounded-[2px] border border-[var(--pc-accent)] bg-[var(--pc-bg-input)] px-1.5 py-0.5 text-xs text-[var(--pc-text-bright)] outline-none"
       />
     </form>
   );
@@ -102,6 +102,7 @@ interface TreeNodeListProps {
 }
 
 function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: TreeNodeListProps) {
+  const t = useI18n();
   const entries = useWorkspaceStore((s) => s.entriesByDir[parentRelPath] ?? EMPTY_ENTRIES);
   const expandedDirs = useWorkspaceStore((s) => s.expandedDirs);
   const activeRelPath = useWorkspaceStore((s) => s.activeTabPath);
@@ -265,7 +266,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                       void deleteEntry(entry.relPath);
                     }}
                     onMouseLeave={() => setPendingDelete(null)}
-                    className="rounded bg-[#a1260d] px-1 py-0.5 text-[10px] text-white hover:bg-[#c53216]"
+                    className="rounded bg-[var(--pc-danger-btn)] px-1 py-0.5 text-[10px] text-white hover:bg-[var(--pc-danger-btn-hover)]"
                   >
                     {t.explorer.confirmDeleteLabel}
                   </button>
@@ -301,6 +302,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
 }
 
 export function FileTree() {
+  const t = useI18n();
   const workspace = useWorkspaceStore((s) => s.workspace);
   const openWorkspaceDialog = useWorkspaceStore((s) => s.openWorkspaceDialog);
   const refreshDir = useWorkspaceStore((s) => s.refreshDir);
@@ -358,7 +360,7 @@ export function FileTree() {
             <button
               type="button"
               onClick={() => void openWorkspaceDialog()}
-              className="rounded-[2px] bg-[#2a2d2e] px-3 py-1.5 text-xs text-[var(--pc-text)] hover:bg-[#37373d] hover:text-white"
+              className="rounded-[2px] bg-[var(--pc-bg-hover)] px-3 py-1.5 text-xs text-[var(--pc-text)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
             >
               {t.explorer.openFolderButton}
             </button>

@@ -1,9 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { IPC_CHANNELS } from "@picode/protocol";
+import { IPC_CHANNELS, type UiTheme } from "@picode/protocol";
 import { app, BrowserWindow, Menu } from "electron";
+import { DesktopCredentialsStore, getTitleBarOverlayTheme } from "./credentials-store.js";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 import { PtyManager } from "./pty-manager.js";
@@ -63,21 +65,19 @@ const ptyManager = new PtyManager({
   },
 });
 
-async function createMainWindow(): Promise<{ win: BrowserWindow; consoleErrors: string[] }> {
+async function createMainWindow(
+  initialTheme: UiTheme,
+): Promise<{ win: BrowserWindow; consoleErrors: string[] }> {
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 960,
     minHeight: 600,
     show: !isSmokeMode,
-    backgroundColor: "#1f1f1f",
+    backgroundColor: initialTheme === "light" ? "#ffffff" : "#1f1f1f",
     title: "Pi-Code",
     titleBarStyle: "hidden",
-    titleBarOverlay: {
-      color: "#181818",
-      symbolColor: "#cccccc",
-      height: 35,
-    },
+    titleBarOverlay: getTitleBarOverlayTheme(initialTheme),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(currentDir, "../preload/index.cjs"),
@@ -113,8 +113,43 @@ async function runSmokeVerification(
   win: BrowserWindow,
   consoleErrors: string[],
   smokeWorkspace: string,
+  smokeAgentDir: string,
 ): Promise<void> {
+  let mockServer: ReturnType<typeof createServer> | undefined;
   try {
+    mockServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-smoke",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
+    });
+    await new Promise<void>((resolve) => mockServer?.listen(0, "127.0.0.1", resolve));
+    const addr = mockServer.address();
+    const mockBaseUrl = addr && typeof addr !== "string" ? `http://127.0.0.1:${addr.port}/v1` : "";
+
+    const onboardingVerified = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 6000;
+        while (!document.querySelector('[data-testid="onboarding-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const sawOnboarding = Boolean(document.querySelector('[data-testid="onboarding-modal"]'));
+        document.querySelector('[data-testid="onboarding-skip-btn"]')?.click();
+        while (document.querySelector('[data-testid="onboarding-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const dismissedOnboarding = !document.querySelector('[data-testid="onboarding-modal"]');
+        return { sawOnboarding, dismissedOnboarding };
+      })()
+    `);
+
     await win.webContents.executeJavaScript(`
       (async () => {
         const deadline = Date.now() + 5000;
@@ -279,6 +314,99 @@ async function runSmokeVerification(
       })()
     `);
 
+    const settingsSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        const setInput = (selector, value) => {
+          const el = document.querySelector(selector);
+          if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return false;
+          const proto =
+            el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+          const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+          setter?.call(el, value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          return true;
+        };
+
+        document.querySelector('[data-testid="open-settings-btn"]')?.click();
+        while (!document.querySelector('[data-testid="settings-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const openedSettings = Boolean(document.querySelector('[data-testid="settings-modal"]'));
+
+        document.querySelector('[data-testid="provider-item-openai"]')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+
+        setInput('[data-testid="provider-apikey-input"]', "sk-smoke-key-9876");
+        setInput('[data-testid="provider-baseurl-input"]', ${JSON.stringify(mockBaseUrl)});
+        setInput('[data-testid="provider-api-select"]', "openai-completions");
+        document.querySelector('[data-testid="provider-save-btn"]')?.click();
+
+        while (
+          !document.querySelector('[data-testid="provider-masked-key"]')?.textContent?.includes("sk-***9876") &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const maskedKeyShown =
+          document.querySelector('[data-testid="provider-masked-key"]')?.textContent?.includes("sk-***9876") ??
+          false;
+        const noRawKeyInDom = !document.body.innerHTML.includes("sk-smoke-key-9876");
+
+        document.querySelector('[data-testid="provider-test-btn"]')?.click();
+        while (!document.querySelector('[data-testid="provider-test-result"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const testConnectionOk =
+          document.querySelector('[data-testid="provider-test-result"]')?.textContent?.includes("OK") ??
+          false;
+
+        document.querySelector('[data-testid="settings-tab-appearance"]')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        document.querySelector('[data-testid="theme-light-btn"]')?.click();
+        while (document.documentElement.dataset.theme !== "light" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const switchedToLight = document.documentElement.dataset.theme === "light";
+
+        document.querySelector('[data-testid="locale-zh-btn"]')?.click();
+        while (!document.body.innerText.includes("设置与凭证中心") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const switchedToZh = document.body.innerText.includes("设置与凭证中心");
+
+        document.querySelector('[data-testid="theme-dark-btn"]')?.click();
+        document.querySelector('[data-testid="locale-en-btn"]')?.click();
+        while (
+          (document.documentElement.dataset.theme !== "dark" ||
+            !document.body.innerText.includes("Settings & Credentials")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+
+        document.querySelector('[data-testid="settings-close-btn"]')?.click();
+        return {
+          openedSettings,
+          maskedKeyShown,
+          noRawKeyInDom,
+          testConnectionOk,
+          switchedToLight,
+          switchedToZh,
+        };
+      })()
+    `);
+
+    // Verify encrypted credential restores cleanly across a fresh DesktopCredentialsStore instance
+    const reloadedStore = await DesktopCredentialsStore.create({
+      agentDir: smokeAgentDir,
+      cwd: smokeWorkspace,
+    });
+    const reloadedState = await reloadedStore.getState();
+    const restoredOpenAiMask =
+      reloadedState.providers.find((p) => p.id === "openai")?.maskedKey === "sk-***9876";
+
     const diskContent = readFileSync(join(smokeWorkspace, "hello.ts"), "utf8");
     const diskSaved = diskContent.includes("// edited");
     const menuBarHidden = !win.isMenuBarVisible();
@@ -286,6 +414,9 @@ async function runSmokeVerification(
       "ELECTRON_SMOKE_OK",
       JSON.stringify({
         ...smokeResult,
+        onboardingVerified,
+        settingsSmoke,
+        restoredOpenAiMask,
         focusInfo,
         diskSaved,
         menuBarHidden,
@@ -301,6 +432,15 @@ async function runSmokeVerification(
       smokeResult.hasTerminalXterm &&
       smokeResult.hasProblemsPanel &&
       terminalOutputVerified &&
+      onboardingVerified.sawOnboarding &&
+      onboardingVerified.dismissedOnboarding &&
+      settingsSmoke.openedSettings &&
+      settingsSmoke.maskedKeyShown &&
+      settingsSmoke.noRawKeyInDom &&
+      settingsSmoke.testConnectionOk &&
+      settingsSmoke.switchedToLight &&
+      settingsSmoke.switchedToZh &&
+      restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
       smokeResult.dirtyAfterEdit &&
@@ -312,6 +452,9 @@ async function runSmokeVerification(
       smokeResult.info?.nodePtyReady === true &&
       smokeResult.info?.sqliteReady === true &&
       consoleErrors.length === 0;
+    await new Promise<void>((resolve) =>
+      mockServer ? mockServer.close(() => resolve()) : resolve(),
+    );
     ptyManager.disposeAll();
     await fsService.dispose();
     try {
@@ -322,6 +465,9 @@ async function runSmokeVerification(
     app.exit(ok ? 0 : 1);
   } catch (error) {
     console.error("ELECTRON_SMOKE_FAILED", error);
+    await new Promise<void>((resolve) =>
+      mockServer ? mockServer.close(() => resolve()) : resolve(),
+    );
     ptyManager.disposeAll();
     await fsService.dispose();
     try {
@@ -335,21 +481,30 @@ async function runSmokeVerification(
 
 app.whenReady().then(async () => {
   installAcceleratorMenu();
-  registerIpcHandlers(fsService, ptyManager);
 
   let smokeWorkspace: string | undefined;
+  let smokeAgentDir: string | undefined;
   if (isSmokeMode) {
     smokeWorkspace = mkdtempSync(join(tmpdir(), "picode-electron-smoke-"));
+    smokeAgentDir = join(tmpdir(), "picode-smoke-userdata", "pi-agent");
+    rmSync(smokeAgentDir, { recursive: true, force: true });
     writeFileSync(join(smokeWorkspace, "hello.ts"), "export const smoke = true;\n", "utf8");
     writeFileSync(join(smokeWorkspace, "notes.md"), "# Smoke Notes\n", "utf8");
     await fsService.setWorkspaceRoot(smokeWorkspace);
     await fsService.waitForWatcherReady();
   }
 
-  const { win, consoleErrors } = await createMainWindow();
+  const credentialsStore = await DesktopCredentialsStore.create({
+    agentDir: smokeAgentDir,
+    cwd: smokeWorkspace,
+  });
 
-  if (isSmokeMode && smokeWorkspace) {
-    await runSmokeVerification(win, consoleErrors, smokeWorkspace);
+  registerIpcHandlers(fsService, ptyManager, credentialsStore);
+
+  const { win, consoleErrors } = await createMainWindow(credentialsStore.getUiTheme());
+
+  if (isSmokeMode && smokeWorkspace && smokeAgentDir) {
+    await runSmokeVerification(win, consoleErrors, smokeWorkspace, smokeAgentDir);
   }
 });
 

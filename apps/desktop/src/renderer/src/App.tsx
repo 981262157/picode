@@ -2,13 +2,17 @@ import type { RuntimeInfo } from "@picode/protocol";
 import { useEffect, useState } from "react";
 import { CodeEditorPane } from "./features/editor/CodeEditorPane";
 import { FileTree } from "./features/explorer/FileTree";
+import { OnboardingModal } from "./features/settings/OnboardingModal";
+import { SettingsModal } from "./features/settings/SettingsModal";
 import { BottomPanel } from "./features/workbench/BottomPanel";
 import { StatusBar } from "./features/workbench/StatusBar";
 import { TitleBar } from "./features/workbench/TitleBar";
-import { t } from "./i18n/en";
+import { useI18n } from "./i18n";
+import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
 export function App() {
+  const t = useI18n();
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
   const [ipcError, setIpcError] = useState<string | null>(null);
 
@@ -17,11 +21,13 @@ export function App() {
   const clearError = useWorkspaceStore((s) => s.clearError);
   const hydrateCurrentWorkspace = useWorkspaceStore((s) => s.hydrateCurrentWorkspace);
   const handleWatchEvent = useWorkspaceStore((s) => s.handleWatchEvent);
+  const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
 
   useEffect(() => {
     let cancelled = false;
 
     void hydrateCurrentWorkspace();
+    void hydrateSettings();
 
     window.picodeBridge
       .getRuntimeInfo()
@@ -46,6 +52,14 @@ export function App() {
         } else if (e.key === "`") {
           e.preventDefault();
           useWorkspaceStore.getState().toggleBottomPanel();
+        } else if (e.key === ",") {
+          e.preventDefault();
+          const settingsState = useSettingsStore.getState();
+          if (settingsState.settingsOpen) {
+            settingsState.closeSettings();
+          } else {
+            settingsState.openSettings("providers");
+          }
         }
       }
     };
@@ -56,7 +70,7 @@ export function App() {
       unsubWatch();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
-  }, [handleWatchEvent, hydrateCurrentWorkspace]);
+  }, [handleWatchEvent, hydrateCurrentWorkspace, hydrateSettings]);
 
   const activeError = fsError ?? ipcError;
 
@@ -65,7 +79,7 @@ export function App() {
       <TitleBar />
 
       {activeError && (
-        <div className="flex items-center justify-between border-b border-[#5a1d1d] bg-[#3a1d1d] px-3 py-1 text-xs text-[#f48771]">
+        <div className="flex items-center justify-between border-b border-[var(--pc-danger-border)] bg-[var(--pc-danger-bg)] px-3 py-1 text-xs text-[var(--pc-danger-text)]">
           <span className="truncate">{activeError}</span>
           <button
             type="button"
@@ -73,7 +87,7 @@ export function App() {
               clearError();
               setIpcError(null);
             }}
-            className="ml-3 rounded-[2px] px-1.5 py-0.5 text-[11px] hover:bg-[#5a1d1d]"
+            className="ml-3 rounded-[2px] px-1.5 py-0.5 text-[11px] hover:bg-[var(--pc-bg-hover)]"
           >
             {t.app.dismiss}
           </button>
@@ -92,6 +106,8 @@ export function App() {
       </div>
 
       <StatusBar runtimeInfo={runtimeInfo} />
+      <SettingsModal />
+      <OnboardingModal />
     </div>
   );
 }

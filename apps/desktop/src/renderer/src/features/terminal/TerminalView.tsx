@@ -3,7 +3,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
-import { t } from "../../i18n/en";
+import { getMessages } from "../../i18n";
+import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 export interface TerminalViewHandle {
@@ -18,7 +19,7 @@ interface TerminalViewProps {
   onStatusChange: (status: { info: TerminalInfo | null; exitedCode: number | null }) => void;
 }
 
-const VSCODE_TERMINAL_THEME = {
+const VSCODE_DARK_TERMINAL_THEME = {
   background: "#181818",
   foreground: "#cccccc",
   cursor: "#cccccc",
@@ -42,6 +43,30 @@ const VSCODE_TERMINAL_THEME = {
   brightWhite: "#e5e5e5",
 };
 
+const VSCODE_LIGHT_TERMINAL_THEME = {
+  background: "#f3f3f3",
+  foreground: "#333333",
+  cursor: "#333333",
+  cursorAccent: "#f3f3f3",
+  selectionBackground: "#add6ff",
+  black: "#000000",
+  red: "#cd3131",
+  green: "#00bc7c",
+  yellow: "#949800",
+  blue: "#0451a5",
+  magenta: "#bc05bc",
+  cyan: "#0598bc",
+  white: "#555555",
+  brightBlack: "#666666",
+  brightRed: "#cd3131",
+  brightGreen: "#14ce14",
+  brightYellow: "#b5ba00",
+  brightBlue: "#0451a5",
+  brightMagenta: "#bc05bc",
+  brightCyan: "#0598bc",
+  brightWhite: "#a5a5a5",
+};
+
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
   { visible, onStatusChange },
   ref,
@@ -50,6 +75,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const terminalIdRef = useRef<string | null>(null);
+  const theme = useSettingsStore((s) => s.theme);
   const spawnSeqRef = useRef(0);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -133,11 +159,12 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     const el = containerRef.current;
     if (!el) return;
 
+    const initialTheme = useSettingsStore.getState().theme;
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 13,
       fontFamily: "Consolas, 'Cascadia Mono', 'Courier New', monospace",
-      theme: VSCODE_TERMINAL_THEME,
+      theme: initialTheme === "light" ? VSCODE_LIGHT_TERMINAL_THEME : VSCODE_DARK_TERMINAL_THEME,
       scrollback: 5000,
       allowProposedApi: false,
     });
@@ -183,7 +210,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     const unsubPtyExit = window.picodeBridge.onTerminalExit((event) => {
       if (event.id === terminalIdRef.current) {
         terminalIdRef.current = null;
-        term.writeln(`\r\n\x1b[90m[${t.panel.exitedWithCode(event.exitCode)}]\x1b[0m`);
+        const messages = getMessages(useSettingsStore.getState().locale);
+        term.writeln(`\r\n\x1b[90m[${messages.panel.exitedWithCode(event.exitCode)}]\x1b[0m`);
         onStatusChange({ info: null, exitedCode: event.exitCode });
       }
     });
@@ -213,6 +241,14 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   }, [fitAndSyncSize, onStatusChange, spawnSession]);
 
   useEffect(() => {
+    const term = termRef.current;
+    if (term) {
+      term.options.theme =
+        theme === "light" ? VSCODE_LIGHT_TERMINAL_THEME : VSCODE_DARK_TERMINAL_THEME;
+    }
+  }, [theme]);
+
+  useEffect(() => {
     if (visible) {
       const timer = setTimeout(() => {
         fitAndSyncSize();
@@ -225,7 +261,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   return (
     <div
       data-testid="terminal-container"
-      className={`h-full w-full overflow-hidden bg-[#181818] px-2 py-1 ${visible ? "block" : "hidden"}`}
+      className={`h-full w-full overflow-hidden bg-[var(--pc-bg-sidebar)] px-2 py-1 ${visible ? "block" : "hidden"}`}
     >
       <div ref={containerRef} className="h-full w-full" />
     </div>

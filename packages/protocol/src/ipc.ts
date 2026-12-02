@@ -1,6 +1,14 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type {
+  DeleteCustomProviderRequest,
+  SaveProviderConfigRequest,
+  SettingsState,
+  TestProviderConnectionRequest,
+  TestProviderConnectionResult,
+  UpdateSettingsRequest,
+} from "./settings.js";
+import type {
   CreateTerminalRequest,
   KillTerminalRequest,
   ResizeTerminalRequest,
@@ -44,6 +52,11 @@ export const IPC_CHANNELS = {
   TERMINAL_KILL: "picode:terminal:kill",
   TERMINAL_DATA: "picode:terminal:data",
   TERMINAL_EXIT: "picode:terminal:exit",
+  SETTINGS_GET_STATE: "picode:settings:getState",
+  SETTINGS_SAVE_PROVIDER: "picode:settings:saveProvider",
+  SETTINGS_DELETE_PROVIDER: "picode:settings:deleteProvider",
+  SETTINGS_TEST_CONNECTION: "picode:settings:testConnection",
+  SETTINGS_UPDATE: "picode:settings:update",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -97,6 +110,13 @@ export interface PicodeBridge {
   killTerminal: (req: KillTerminalRequest) => Promise<void>;
   onTerminalData: (listener: (event: TerminalDataEvent) => void) => () => void;
   onTerminalExit: (listener: (event: TerminalExitEvent) => void) => () => void;
+  getSettingsState: () => Promise<SettingsState>;
+  saveProviderConfig: (req: SaveProviderConfigRequest) => Promise<SettingsState>;
+  deleteCustomProvider: (req: DeleteCustomProviderRequest) => Promise<SettingsState>;
+  testProviderConnection: (
+    req: TestProviderConnectionRequest,
+  ) => Promise<TestProviderConnectionResult>;
+  updateSettings: (req: UpdateSettingsRequest) => Promise<SettingsState>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

@@ -14,8 +14,12 @@ import {
   RenameEntryRequestSchema,
   ResizeTerminalRequestSchema,
   RuntimeInfoSchema,
+  SaveProviderConfigRequestSchema,
+  SettingsStateSchema,
   TerminalDataEventSchema,
   TerminalExitEventSchema,
+  TestProviderConnectionResultSchema,
+  UpdateSettingsRequestSchema,
   validateSchema,
 } from "../src/index.js";
 
@@ -117,6 +121,70 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
       true,
     );
     expect(validateSchema(TerminalExitEventSchema, { id: "term-1", exitCode: 0 }).ok).toBe(true);
+  });
+
+  it("validates settings and provider credential IPC schemas", () => {
+    expect(
+      validateSchema(SaveProviderConfigRequestSchema, {
+        providerId: "openai",
+        apiKey: "sk-test-1234",
+        baseUrl: "https://api.openai.com/v1",
+      }).ok,
+    ).toBe(true);
+    expect(validateSchema(SaveProviderConfigRequestSchema, { providerId: "" }).ok).toBe(false);
+
+    expect(
+      validateSchema(UpdateSettingsRequestSchema, {
+        theme: "light",
+        locale: "zh-CN",
+        defaultProvider: "openai",
+        defaultModel: "gpt-4.1-mini",
+        defaultThinkingLevel: "medium",
+        compactionEnabled: true,
+        compactionReserveTokens: 16384,
+      }).ok,
+    ).toBe(true);
+    expect(validateSchema(UpdateSettingsRequestSchema, { theme: "blue" }).ok).toBe(false);
+
+    expect(
+      validateSchema(TestProviderConnectionResultSchema, {
+        ok: true,
+        latencyMs: 120,
+        providerId: "openai",
+        modelId: "gpt-4.1-mini",
+        replyPreview: "OK",
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateSchema(SettingsStateSchema, {
+        agentDir: "D:/tmp/pi-agent",
+        safeStorageAvailable: true,
+        onboardingCompleted: false,
+        needsOnboarding: true,
+        theme: "dark",
+        locale: "en",
+        defaultProvider: "anthropic",
+        defaultModel: "claude-fable-5",
+        defaultThinkingLevel: "medium",
+        compactionEnabled: true,
+        compactionReserveTokens: 16384,
+        compactionKeepRecentTokens: 20000,
+        providers: [
+          {
+            id: "openai",
+            name: "OpenAI",
+            isCustom: false,
+            hasKey: true,
+            maskedKey: "sk-***1234",
+            authSource: "runtime",
+            baseUrlOverride: null,
+            defaultApi: "openai-responses",
+            models: [],
+          },
+        ],
+      }).ok,
+    ).toBe(true);
   });
 
   it("normalizes Windows paths and file URIs consistently", () => {

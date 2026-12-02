@@ -1,7 +1,8 @@
 import type * as Monaco from "monaco-editor";
 import { useEffect, useRef } from "react";
-import { t } from "../../i18n/en";
+import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
+import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { EditorTabs } from "./EditorTabs";
 import { inferMonacoLanguage } from "./language-map";
@@ -12,6 +13,8 @@ function toModelUri(monaco: typeof Monaco, relPath: string): Monaco.Uri {
 }
 
 export function CodeEditorPane() {
+  const t = useI18n();
+  const theme = useSettingsStore((s) => s.theme);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -37,7 +40,7 @@ export function CodeEditorPane() {
 
     const editor = monaco.editor.create(el, {
       model: null,
-      theme: "picode-dark",
+      theme: useSettingsStore.getState().theme === "light" ? "picode-light" : "picode-dark",
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 13,
@@ -172,6 +175,13 @@ export function CodeEditorPane() {
     }
   }, [activeTab, activeTabPath]);
 
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (monaco) {
+      monaco.editor.setTheme(theme === "light" ? "picode-light" : "picode-dark");
+    }
+  }, [theme]);
+
   const showNotice = Boolean(activeTab && (activeTab.isBinary || activeTab.tooLarge));
 
   return (
@@ -183,7 +193,7 @@ export function CodeEditorPane() {
           <div className="flex items-center gap-1.5 truncate font-mono">
             {activeTab.relPath.split("/").map((part, idx, arr) => (
               <span key={arr.slice(0, idx + 1).join("/")} className="flex items-center gap-1.5">
-                {idx > 0 && <span className="text-[#5a5a5a]">/</span>}
+                {idx > 0 && <span className="text-[var(--pc-text-muted)]">/</span>}
                 <span
                   className={
                     idx === arr.length - 1 ? "text-[var(--pc-text)]" : "text-[var(--pc-text-muted)]"
@@ -194,7 +204,7 @@ export function CodeEditorPane() {
               </span>
             ))}
             {activeTab.deletedExternally && (
-              <span className="ml-2 rounded-[2px] bg-[#3a1d1d] px-1.5 py-0.5 text-[10px] text-[#f48771]">
+              <span className="ml-2 rounded-[2px] bg-[var(--pc-danger-bg)] px-1.5 py-0.5 text-[10px] text-[var(--pc-danger-text)]">
                 {t.editor.deletedOnDisk}
               </span>
             )}

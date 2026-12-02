@@ -1,6 +1,7 @@
 import {
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
+  DeleteCustomProviderRequestSchema,
   DeleteEntryRequestSchema,
   IPC_CHANNELS,
   KillTerminalRequestSchema,
@@ -14,11 +15,15 @@ import {
   ResizeTerminalRequestSchema,
   type RuntimeInfo,
   RuntimeInfoSchema,
+  SaveProviderConfigRequestSchema,
   SetWorkspaceRootRequestSchema,
+  TestProviderConnectionRequestSchema,
+  UpdateSettingsRequestSchema,
   WriteFileRequestSchema,
   WriteTerminalRequestSchema,
 } from "@picode/protocol";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import type { DesktopCredentialsStore } from "./credentials-store.js";
 import type { WorkspaceFsService } from "./fs-service.js";
 import type { PtyManager } from "./pty-manager.js";
 import { probeNodePty, probeWasmSqlite } from "./runtime-checks.js";
@@ -56,7 +61,11 @@ function collectRuntimeInfo(): Promise<RuntimeInfo> {
   return pendingRuntimeInfo;
 }
 
-export function registerIpcHandlers(fsService: WorkspaceFsService, ptyManager: PtyManager): void {
+export function registerIpcHandlers(
+  fsService: WorkspaceFsService,
+  ptyManager: PtyManager,
+  credentialsStore: DesktopCredentialsStore,
+): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
     const req = parseSchema(PingRequestSchema, rawPayload, "PingRequest");
     return parseSchema(
@@ -93,6 +102,7 @@ export function registerIpcHandlers(fsService: WorkspaceFsService, ptyManager: P
     }
 
     const workspace = await fsService.setWorkspaceRoot(result.filePaths[0]);
+    await credentialsStore.setWorkspaceCwd(workspace.rootPath);
     return parseSchema(
       OpenWorkspaceDialogResultSchema,
       { canceled: false, workspace },
@@ -102,7 +112,9 @@ export function registerIpcHandlers(fsService: WorkspaceFsService, ptyManager: P
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_SET_ROOT, async (_event, rawPayload: unknown) => {
     const req = parseSchema(SetWorkspaceRootRequestSchema, rawPayload, "SetWorkspaceRootRequest");
-    return fsService.setWorkspaceRoot(req.rootPath);
+    const workspace = await fsService.setWorkspaceRoot(req.rootPath);
+    await credentialsStore.setWorkspaceCwd(workspace.rootPath);
+    return workspace;
   });
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_GET_CURRENT, () => {
@@ -158,5 +170,41 @@ export function registerIpcHandlers(fsService: WorkspaceFsService, ptyManager: P
   ipcMain.handle(IPC_CHANNELS.TERMINAL_KILL, (_event, rawPayload: unknown) => {
     const req = parseSchema(KillTerminalRequestSchema, rawPayload, "KillTerminalRequest");
     ptyManager.kill(req.id);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_STATE, () => {
+    return credentialsStore.getState();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_SAVE_PROVIDER, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      SaveProviderConfigRequestSchema,
+      rawPayload,
+      "SaveProviderConfigRequest",
+    );
+    return credentialsStore.saveProviderConfig(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_DELETE_PROVIDER, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      DeleteCustomProviderRequestSchema,
+      rawPayload,
+      "DeleteCustomProviderRequest",
+    );
+    return credentialsStore.deleteCustomProvider(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      TestProviderConnectionRequestSchema,
+      rawPayload,
+      "TestProviderConnectionRequest",
+    );
+    return credentialsStore.testConnection(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(UpdateSettingsRequestSchema, rawPayload, "UpdateSettingsRequest");
+    return credentialsStore.updateSettings(req);
   });
 }

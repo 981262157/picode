@@ -51,6 +51,11 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     killTerminal: vi.fn(async () => {}),
     onTerminalData: vi.fn(() => () => {}),
     onTerminalExit: vi.fn(() => () => {}),
+    getSettingsState: vi.fn(),
+    saveProviderConfig: vi.fn(),
+    deleteCustomProvider: vi.fn(),
+    testProviderConnection: vi.fn(),
+    updateSettings: vi.fn(),
   };
 }
 

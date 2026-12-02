@@ -1,12 +1,13 @@
 import type { TerminalInfo } from "@picode/protocol";
 import { Eraser, RotateCw, Trash2, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import { t } from "../../i18n/en";
+import { useI18n } from "../../i18n";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { ProblemsView } from "../terminal/ProblemsView";
 import { TerminalView, type TerminalViewHandle } from "../terminal/TerminalView";
 
 export function BottomPanel() {
+  const t = useI18n();
   const terminalRef = useRef<TerminalViewHandle | null>(null);
   const [termStatus, setTermStatus] = useState<{
     info: TerminalInfo | null;

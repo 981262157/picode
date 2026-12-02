@@ -36,6 +36,20 @@ export function ensureMonacoSetup(): typeof monaco {
       },
     });
 
+    monaco.editor.defineTheme("picode-light", {
+      base: "vs",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#ffffff",
+        "editorGutter.background": "#ffffff",
+        "editorLineNumber.foreground": "#6e7681",
+        "editorLineNumber.activeForeground": "#1e1e1e",
+        "editorWidget.background": "#f8f8f8",
+        "editorWidget.border": "#cecece",
+      },
+    });
+
     const sharedCompilerOptions: monaco.typescript.CompilerOptions = {
       target: monaco.typescript.ScriptTarget.ESNext,
       module: monaco.typescript.ModuleKind.ESNext,
