@@ -62,6 +62,9 @@ export const zhCnMessages: AppMessages = {
     utf8: "UTF-8",
     noWorkspace: "未打开文件夹",
     noErrors: "0 个错误，0 个警告",
+    diagnosticsSummary: (errors: number, warnings: number) =>
+      `${errors} 个错误，${warnings} 个警告`,
+    checkingDiagnostics: "检查中...",
     noModelSelected: "未选择模型",
   },
   panel: {
@@ -71,6 +74,13 @@ export const zhCnMessages: AppMessages = {
     restart: "重启 Shell",
     kill: "关闭终端",
     close: "关闭面板",
+    runChecks: "立即检查工作区",
+    checking: "正在检查工作区...",
+    filterAll: "全部",
+    filterErrors: "错误",
+    filterWarnings: "警告",
+    filterInfo: "提示",
+    noFilteredProblems: "当前筛选条件下暂无诊断问题。",
     noProblems: "当前工作区未检测到问题。",
     startingShell: "正在启动终端...",
     exitedWithCode: (code: number) => `进程已退出（退出码 ${code}），点击重启可新建终端。`,

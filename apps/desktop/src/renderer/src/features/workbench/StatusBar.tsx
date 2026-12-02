@@ -1,5 +1,6 @@
 import type { RuntimeInfo } from "@picode/protocol";
 import { useI18n } from "../../i18n";
+import { useDiagnosticsStore } from "../../stores/diagnostics-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { inferMonacoLanguage } from "../editor/language-map";
@@ -18,6 +19,8 @@ export function StatusBar({ runtimeInfo }: StatusBarProps) {
 
   const settings = useSettingsStore((s) => s.settings);
   const openSettings = useSettingsStore((s) => s.openSettings);
+  const diagnosticsSummary = useDiagnosticsStore((s) => s.snapshot.summary);
+  const diagnosticsRunning = useDiagnosticsStore((s) => s.snapshot.running);
 
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
   const showEditorMeta = Boolean(activeTab && !activeTab.isBinary && !activeTab.tooLarge);
@@ -39,10 +42,20 @@ export function StatusBar({ runtimeInfo }: StatusBarProps) {
 
         <button
           type="button"
+          data-testid="statusbar-problems-btn"
           onClick={() => setBottomPanelTab("problems")}
-          className="hover:text-[var(--pc-text)]"
+          className={`flex items-center gap-1.5 hover:text-[var(--pc-text)] ${
+            diagnosticsSummary.errors > 0
+              ? "text-[var(--pc-danger-text)]"
+              : diagnosticsSummary.warnings > 0
+                ? "text-[var(--pc-warn-text)]"
+                : ""
+          }`}
         >
-          {t.status.noErrors}
+          <span>
+            {t.status.diagnosticsSummary(diagnosticsSummary.errors, diagnosticsSummary.warnings)}
+          </span>
+          {diagnosticsRunning && <span>({t.status.checkingDiagnostics})</span>}
         </button>
 
         {runtimeInfo ? (

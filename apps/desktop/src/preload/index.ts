@@ -7,6 +7,7 @@ import {
   type CreateTerminalRequest,
   type DeleteCustomProviderRequest,
   type DeleteEntryRequest,
+  type DiagnosticsSnapshot,
   type FsWatchEvent,
   IPC_CHANNELS,
   type KillTerminalRequest,
@@ -20,6 +21,7 @@ import {
   type ReadFileResponse,
   type RenameEntryRequest,
   type ResizeTerminalRequest,
+  type RunProjectCheckRequest,
   type RuntimeInfo,
   type SaveProviderConfigRequest,
   type SettingsState,
@@ -36,6 +38,16 @@ import {
   type WriteTerminalRequest,
 } from "@picode/protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+
+function subscribeEvent<T>(channel: string, listener: (payload: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, payload: T) => {
+    listener(payload);
+  };
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+}
 
 const bridge: PicodeBridge = {
   ping: (req: PingRequest): Promise<PingResponse> =>
@@ -113,15 +125,14 @@ const bridge: PicodeBridge = {
   abortAgent: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_ABORT),
   newAgentSession: (): Promise<AgentStateSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.AGENT_NEW_SESSION),
-  onAgentEvent: (listener: (event: AgentStreamEvent) => void): (() => void) => {
-    const handler = (_event: IpcRendererEvent, payload: AgentStreamEvent) => {
-      listener(payload);
-    };
-    ipcRenderer.on(IPC_CHANNELS.AGENT_STREAM_EVENT, handler);
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.AGENT_STREAM_EVENT, handler);
-    };
-  },
+  onAgentEvent: (listener: (event: AgentStreamEvent) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.AGENT_STREAM_EVENT, listener),
+  getDiagnosticsSnapshot: (): Promise<DiagnosticsSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_SNAPSHOT),
+  runDiagnosticsCheck: (req?: RunProjectCheckRequest): Promise<DiagnosticsSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_RUN_CHECKS, req ?? {}),
+  onDiagnosticsUpdated: (listener: (snapshot: DiagnosticsSnapshot) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.DIAGNOSTICS_UPDATED, listener),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

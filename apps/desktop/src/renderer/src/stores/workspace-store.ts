@@ -1,5 +1,19 @@
-import type { FsEntry, FsEntryKind, FsWatchEvent, WorkspaceInfo } from "@picode/protocol";
+import {
+  type FsEntry,
+  type FsEntryKind,
+  type FsWatchEvent,
+  isSameNormalizedPath,
+  normalizePathSlashes,
+  type WorkspaceInfo,
+} from "@picode/protocol";
 import { create } from "zustand";
+
+export interface EditorRevealTarget {
+  relPath: string;
+  line: number;
+  column: number;
+  nonce: number;
+}
 
 export interface EditorTabState {
   relPath: string;
@@ -22,6 +36,7 @@ interface WorkspaceState {
   tabsByPath: Record<string, EditorTabState>;
   activeTabPath: string | null;
   cursorPos: { line: number; column: number };
+  pendingReveal: EditorRevealTarget | null;
   explorerVisible: boolean;
   bottomPanelVisible: boolean;
   bottomPanelTab: "terminal" | "problems";
@@ -34,6 +49,8 @@ interface WorkspaceState {
   refreshDir: (relPath: string) => Promise<void>;
   toggleDir: (relPath: string) => Promise<void>;
   openFile: (relPath: string, options?: { forceReload?: boolean }) => Promise<void>;
+  revealLocation: (relPath: string, line: number, column: number) => Promise<void>;
+  clearPendingReveal: () => void;
   setActiveTab: (relPath: string) => void;
   closeTab: (relPath: string, options?: { force?: boolean }) => boolean;
   updateTabDraft: (relPath: string, content: string) => void;
@@ -100,6 +117,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   tabsByPath: {},
   activeTabPath: null,
   cursorPos: { line: 1, column: 1 },
+  pendingReveal: null,
   explorerVisible: true,
   bottomPanelVisible: true,
   bottomPanelTab: "terminal",
@@ -107,6 +125,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
+  clearPendingReveal: () => set({ pendingReveal: null }),
   setCursorPos: (line: number, column: number) => set({ cursorPos: { line, column } }),
   toggleExplorer: () => set((state) => ({ explorerVisible: !state.explorerVisible })),
   toggleBottomPanel: () => set((state) => ({ bottomPanelVisible: !state.bottomPanelVisible })),
@@ -137,6 +156,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         openTabs: [],
         tabsByPath: {},
         activeTabPath: null,
+        pendingReveal: null,
       });
       await get().refreshDir("");
     } catch (err) {
@@ -155,6 +175,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         openTabs: [],
         tabsByPath: {},
         activeTabPath: null,
+        pendingReveal: null,
       });
       await get().refreshDir("");
     } catch (err) {
@@ -246,6 +267,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setActiveTab: (relPath: string) => {
     if (!get().tabsByPath[relPath]) return;
     set({ activeTabPath: relPath });
+  },
+
+  revealLocation: async (relPath: string, line: number, column: number) => {
+    const normalizedPath = normalizePathSlashes(relPath).replace(/^\/+/, "");
+    const existingTabKey = get().openTabs.find((p) => isSameNormalizedPath(p, normalizedPath));
+    const targetPath = existingTabKey ?? normalizedPath;
+
+    await get().openFile(targetPath);
+
+    const openedTabKey =
+      get().openTabs.find((p) => isSameNormalizedPath(p, targetPath)) ?? get().activeTabPath;
+    if (!openedTabKey) {
+      return;
+    }
+
+    set({
+      activeTabPath: openedTabKey,
+      pendingReveal: {
+        relPath: openedTabKey,
+        line: Math.max(1, line),
+        column: Math.max(1, column),
+        nonce: Date.now() + Math.random(),
+      },
+    });
   },
 
   closeTab: (relPath: string, options = {}) => {

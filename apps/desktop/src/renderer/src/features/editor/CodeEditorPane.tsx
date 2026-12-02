@@ -1,9 +1,12 @@
+import { isSameNormalizedPath } from "@picode/protocol";
 import type * as Monaco from "monaco-editor";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
+import { useDiagnosticsStore } from "../../stores/diagnostics-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
+import { applyDiagnosticsMarkersToModels } from "./diagnostics-markers";
 import { EditorTabs } from "./EditorTabs";
 import { inferMonacoLanguage } from "./language-map";
 
@@ -27,8 +30,12 @@ export function CodeEditorPane() {
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const tabsByPath = useWorkspaceStore((s) => s.tabsByPath);
   const activeTabPath = useWorkspaceStore((s) => s.activeTabPath);
+  const pendingReveal = useWorkspaceStore((s) => s.pendingReveal);
+  const clearPendingReveal = useWorkspaceStore((s) => s.clearPendingReveal);
   const saveTab = useWorkspaceStore((s) => s.saveTab);
   const openWorkspaceDialog = useWorkspaceStore((s) => s.openWorkspaceDialog);
+  const diagnosticsSnapshot = useDiagnosticsStore((s) => s.snapshot);
+  const [activeMarkerCount, setActiveMarkerCount] = useState(0);
 
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
 
@@ -182,6 +189,37 @@ export function CodeEditorPane() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    const monaco = monacoRef.current;
+    if (!monaco) return;
+    const count = applyDiagnosticsMarkersToModels(
+      monaco,
+      modelsRef.current,
+      workspace?.rootPath ?? null,
+      diagnosticsSnapshot,
+      activeTabPath,
+    );
+    setActiveMarkerCount(count);
+  }, [diagnosticsSnapshot, workspace?.rootPath, activeTabPath]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !pendingReveal || !activeTabPath) return;
+    if (!isSameNormalizedPath(activeTabPath, pendingReveal.relPath)) return;
+
+    const model = editor.getModel();
+    if (!model || model.isDisposed()) return;
+
+    const lineNumber = Math.max(1, Math.min(pendingReveal.line, model.getLineCount()));
+    const column = Math.max(1, Math.min(pendingReveal.column, model.getLineMaxColumn(lineNumber)));
+
+    editor.setPosition({ lineNumber, column });
+    editor.revealPositionInCenter({ lineNumber, column });
+    editor.focus();
+    useWorkspaceStore.getState().setCursorPos(lineNumber, column);
+    clearPendingReveal();
+  }, [pendingReveal, activeTabPath, clearPendingReveal]);
+
   const showNotice = Boolean(activeTab && (activeTab.isBinary || activeTab.tooLarge));
 
   return (
@@ -235,6 +273,7 @@ export function CodeEditorPane() {
       <div className="relative flex-1 overflow-hidden">
         <div
           ref={containerRef}
+          data-active-markers={activeMarkerCount}
           className={`h-full w-full ${!activeTab || showNotice ? "hidden" : "block"}`}
         />
 

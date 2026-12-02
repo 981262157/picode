@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { IPC_CHANNELS, type UiTheme } from "@picode/protocol";
 import { app, BrowserWindow, Menu } from "electron";
 import { DesktopCredentialsStore, getTitleBarOverlayTheme } from "./credentials-store.js";
+import { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 import { PtyManager } from "./pty-manager.js";
@@ -39,8 +40,11 @@ function installAcceleratorMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+let activeDiagnosticsService: DesktopDiagnosticsService | null = null;
+
 const fsService = new WorkspaceFsService({
   onWatchEvent: (event) => {
+    activeDiagnosticsService?.notifyWatchEvent(event);
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC_CHANNELS.FS_WATCH_EVENT, event);
@@ -550,6 +554,90 @@ async function runSmokeVerification(
 
     const diskContent = readFileSync(join(smokeWorkspace, "hello.ts"), "utf8");
     const diskSaved = diskContent.includes("// edited");
+
+    const diagnosticsSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 12000;
+        const problemsTab = document.querySelector('[data-testid="panel-tab-problems"]');
+        if (problemsTab instanceof HTMLButtonElement) problemsTab.click();
+
+        await window.picodeBridge.writeFile({
+          relPath: "diag-smoke.ts",
+          content: 'export const brokenSmoke: number = "bad";\\n',
+        });
+
+        while (
+          (!document.querySelector('[data-testid="problem-item"][data-file="diag-smoke.ts"]') ||
+            document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() !== "1") &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        const problemEl = document.querySelector('[data-testid="problem-item"][data-file="diag-smoke.ts"]');
+        const foundProblemItem = Boolean(problemEl);
+        const badgeAfterError =
+          document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() ?? "";
+
+        if (problemEl instanceof HTMLButtonElement) {
+          problemEl.click();
+        }
+
+        while (
+          (!document.querySelector('[data-testid="editor-tab"][data-relpath="diag-smoke.ts"]') ||
+            document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") !== "1" ||
+            !(document.querySelector('[data-testid="statusbar"]')?.textContent ?? "").includes("Ln 1, Col 14") ||
+            !document.querySelector(".monaco-editor .squiggly-error")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        const jumpedToDiagTab = Boolean(
+          document.querySelector('[data-testid="editor-tab"][data-relpath="diag-smoke.ts"]'),
+        );
+        const activeMarkersAfterError =
+          document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") ?? "0";
+        const jumpedCursorText =
+          (document.querySelector('[data-testid="statusbar"]')?.textContent ?? "").includes("Ln 1, Col 14");
+        const hasSquigglyError = Boolean(document.querySelector(".monaco-editor .squiggly-error"));
+
+        await window.picodeBridge.writeFile({
+          relPath: "diag-smoke.ts",
+          content: "export const brokenSmoke: number = 123;\\n",
+        });
+
+        while (
+          (document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() !== "0" ||
+            document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") !== "0" ||
+            document.querySelector(".monaco-editor .squiggly-error")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        const badgeAfterFix =
+          document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() ?? "";
+        const activeMarkersAfterFix =
+          document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") ?? "";
+        const itemsAfterFix = document.querySelectorAll('[data-testid="problem-item"]').length;
+        const squigglyClearedAfterFix = !document.querySelector(".monaco-editor .squiggly-error");
+
+        return {
+          foundProblemItem,
+          badgeAfterError,
+          jumpedToDiagTab,
+          jumpedCursorText,
+          activeMarkersAfterError,
+          hasSquigglyError,
+          badgeAfterFix,
+          activeMarkersAfterFix,
+          itemsAfterFix,
+          squigglyClearedAfterFix,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -562,6 +650,7 @@ async function runSmokeVerification(
           capturedSmokeImageInRequest,
           capturedSmokeLogInRequest,
         },
+        diagnosticsSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -594,6 +683,16 @@ async function runSmokeVerification(
       chatSmoke.toolCardDone &&
       chatSmoke.replyVerified &&
       chatSmoke.newChatCleared &&
+      diagnosticsSmoke.foundProblemItem &&
+      diagnosticsSmoke.badgeAfterError === "1" &&
+      diagnosticsSmoke.jumpedToDiagTab &&
+      diagnosticsSmoke.jumpedCursorText &&
+      diagnosticsSmoke.activeMarkersAfterError === "1" &&
+      diagnosticsSmoke.hasSquigglyError &&
+      diagnosticsSmoke.badgeAfterFix === "0" &&
+      diagnosticsSmoke.activeMarkersAfterFix === "0" &&
+      diagnosticsSmoke.itemsAfterFix === 0 &&
+      diagnosticsSmoke.squigglyClearedAfterFix &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -609,6 +708,7 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
+    activeDiagnosticsService?.dispose();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
     await fsService.dispose();
@@ -623,6 +723,7 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
+    activeDiagnosticsService?.dispose();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
     await fsService.dispose();
@@ -644,6 +745,20 @@ app.whenReady().then(async () => {
     smokeWorkspace = mkdtempSync(join(tmpdir(), "picode-electron-smoke-"));
     smokeAgentDir = join(tmpdir(), "picode-smoke-userdata", "pi-agent");
     rmSync(smokeAgentDir, { recursive: true, force: true });
+    writeFileSync(
+      join(smokeWorkspace, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          strict: true,
+          noEmit: true,
+        },
+        include: ["*.ts"],
+      }),
+      "utf8",
+    );
     writeFileSync(join(smokeWorkspace, "hello.ts"), "export const smoke = true;\n", "utf8");
     writeFileSync(join(smokeWorkspace, "notes.md"), "# Smoke Notes\n", "utf8");
     await fsService.setWorkspaceRoot(smokeWorkspace);
@@ -653,6 +768,7 @@ app.whenReady().then(async () => {
   let activeRuntimeBridge: DesktopRuntimeBridge | null = null;
 
   app.on("before-quit", () => {
+    activeDiagnosticsService?.dispose();
     ptyManager.disposeAll();
     void activeRuntimeBridge?.dispose();
     void fsService.dispose();
@@ -662,6 +778,18 @@ app.whenReady().then(async () => {
   const credentialsStorePromise = DesktopCredentialsStore.create({
     agentDir: smokeAgentDir,
     cwd: smokeWorkspace,
+  });
+
+  activeDiagnosticsService = new DesktopDiagnosticsService({
+    initialWorkspaceRoot: smokeWorkspace ?? null,
+    extraSearchRoots: [app.getAppPath(), process.resourcesPath].filter(Boolean),
+    onSnapshotUpdated: (snapshot) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.DIAGNOSTICS_UPDATED, snapshot);
+        }
+      }
+    },
   });
 
   activeRuntimeBridge = new DesktopRuntimeBridge({
@@ -676,9 +804,16 @@ app.whenReady().then(async () => {
     },
   });
 
-  registerIpcHandlers(fsService, ptyManager, credentialsStorePromise, activeRuntimeBridge, {
-    liveProbe: isSmokeMode,
-  });
+  registerIpcHandlers(
+    fsService,
+    ptyManager,
+    credentialsStorePromise,
+    activeRuntimeBridge,
+    activeDiagnosticsService,
+    {
+      liveProbe: isSmokeMode,
+    },
+  );
 
   const [{ win, consoleErrors }] = await Promise.all([
     createMainWindow(initialTheme),

@@ -2,6 +2,7 @@ import type { TerminalInfo } from "@picode/protocol";
 import { Eraser, RotateCw, Trash2, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
+import { useDiagnosticsStore } from "../../stores/diagnostics-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import type { TerminalViewHandle } from "../terminal/TerminalView";
 
@@ -26,6 +27,11 @@ export function BottomPanel() {
   const setBottomPanelTab = useWorkspaceStore((s) => s.setBottomPanelTab);
   const toggleBottomPanel = useWorkspaceStore((s) => s.toggleBottomPanel);
   const setBottomPanelHeight = useWorkspaceStore((s) => s.setBottomPanelHeight);
+  const workspace = useWorkspaceStore((s) => s.workspace);
+
+  const diagnosticsSummary = useDiagnosticsStore((s) => s.snapshot.summary);
+  const diagnosticsRunning = useDiagnosticsStore((s) => s.snapshot.running);
+  const runChecks = useDiagnosticsStore((s) => s.runChecks);
 
   const handleStatusChange = useCallback(
     (status: { info: TerminalInfo | null; exitedCode: number | null }) => {
@@ -99,8 +105,17 @@ export function BottomPanel() {
             }`}
           >
             <span>{t.panel.problems}</span>
-            <span className="rounded-full bg-[var(--pc-bg-active)] px-1.5 py-0 text-[10px] text-[var(--pc-text)]">
-              0
+            <span
+              data-testid="problems-count-badge"
+              className={`rounded-full px-1.5 py-0 text-[10px] ${
+                diagnosticsSummary.errors > 0
+                  ? "bg-[var(--pc-danger-bg)] text-[var(--pc-danger-text)]"
+                  : diagnosticsSummary.warnings > 0
+                    ? "bg-[var(--pc-warn-bg)] text-[var(--pc-warn-text)]"
+                    : "bg-[var(--pc-bg-active)] text-[var(--pc-text)]"
+              }`}
+            >
+              {diagnosticsSummary.total}
             </span>
           </button>
         </div>
@@ -143,6 +158,19 @@ export function BottomPanel() {
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </>
+          )}
+
+          {bottomPanelTab === "problems" && (
+            <button
+              type="button"
+              title={t.panel.runChecks}
+              data-testid="problems-header-run-btn"
+              disabled={!workspace || diagnosticsRunning}
+              onClick={() => void runChecks()}
+              className="rounded p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${diagnosticsRunning ? "animate-spin" : ""}`} />
+            </button>
           )}
 
           <button

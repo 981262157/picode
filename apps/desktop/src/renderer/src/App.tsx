@@ -6,6 +6,7 @@ import { StatusBar } from "./features/workbench/StatusBar";
 import { TitleBar } from "./features/workbench/TitleBar";
 import { useI18n } from "./i18n";
 import { useChatStore } from "./stores/chat-store";
+import { useDiagnosticsStore } from "./stores/diagnostics-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
@@ -41,12 +42,16 @@ export function App() {
   const hydrateAgentState = useChatStore((s) => s.hydrateAgentState);
   const handleAgentEvent = useChatStore((s) => s.handleAgentEvent);
 
+  const hydrateDiagnostics = useDiagnosticsStore((s) => s.hydrateDiagnostics);
+  const handleDiagnosticsUpdated = useDiagnosticsStore((s) => s.handleDiagnosticsUpdated);
+
   useEffect(() => {
     let cancelled = false;
 
     void hydrateCurrentWorkspace();
     void hydrateSettings();
     void hydrateAgentState();
+    void hydrateDiagnostics();
 
     window.picodeBridge
       .getRuntimeInfo()
@@ -65,6 +70,10 @@ export function App() {
 
     const unsubAgent = window.picodeBridge.onAgentEvent((event) => {
       handleAgentEvent(event);
+    });
+
+    const unsubDiagnostics = window.picodeBridge.onDiagnosticsUpdated((snapshot) => {
+      handleDiagnosticsUpdated(snapshot);
     });
 
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
@@ -96,13 +105,16 @@ export function App() {
       cancelled = true;
       unsubWatch();
       unsubAgent();
+      unsubDiagnostics();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
   }, [
     handleAgentEvent,
+    handleDiagnosticsUpdated,
     handleWatchEvent,
     hydrateAgentState,
     hydrateCurrentWorkspace,
+    hydrateDiagnostics,
     hydrateSettings,
   ]);
 

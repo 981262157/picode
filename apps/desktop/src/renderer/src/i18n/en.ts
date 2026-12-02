@@ -61,6 +61,9 @@ export const enMessages = {
     utf8: "UTF-8",
     noWorkspace: "No Folder",
     noErrors: "0 errors, 0 warnings",
+    diagnosticsSummary: (errors: number, warnings: number) =>
+      `${errors} ${errors === 1 ? "error" : "errors"}, ${warnings} ${warnings === 1 ? "warning" : "warnings"}`,
+    checkingDiagnostics: "Checking...",
     noModelSelected: "No Model",
   },
   panel: {
@@ -70,6 +73,13 @@ export const enMessages = {
     restart: "Restart Shell",
     kill: "Kill Terminal",
     close: "Close Panel",
+    runChecks: "Run Project Check",
+    checking: "Checking workspace...",
+    filterAll: "All",
+    filterErrors: "Errors",
+    filterWarnings: "Warnings",
+    filterInfo: "Info",
+    noFilteredProblems: "No problems match the selected severity filter.",
     noProblems: "No problems have been detected in the workspace.",
     startingShell: "Starting shell...",
     exitedWithCode: (code: number) =>

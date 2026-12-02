@@ -61,6 +61,9 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     abortAgent: vi.fn(),
     newAgentSession: vi.fn(),
     onAgentEvent: vi.fn(() => () => {}),
+    getDiagnosticsSnapshot: vi.fn(),
+    runDiagnosticsCheck: vi.fn(),
+    onDiagnosticsUpdated: vi.fn(() => () => {}),
   };
 }
 
@@ -82,6 +85,7 @@ describe("useWorkspaceStore multi-tab state (Slice 1.2)", () => {
       openTabs: [],
       tabsByPath: {},
       activeTabPath: null,
+      pendingReveal: null,
       errorMessage: null,
     });
     await useWorkspaceStore.getState().setWorkspaceRoot("D:/mock-ws");
@@ -170,5 +174,21 @@ describe("useWorkspaceStore multi-tab state (Slice 1.2)", () => {
 
     expect(useWorkspaceStore.getState().openTabs).toEqual(["a-renamed.ts"]);
     expect(useWorkspaceStore.getState().tabsByPath["a-renamed.ts"]?.deletedExternally).toBe(true);
+  });
+
+  it("opens target file and sets pendingReveal when revealLocation is invoked", async () => {
+    await useWorkspaceStore.getState().revealLocation("a.ts", 4, 9);
+    const state = useWorkspaceStore.getState();
+
+    expect(state.activeTabPath).toBe("a.ts");
+    expect(state.openTabs).toContain("a.ts");
+    expect(state.pendingReveal).toMatchObject({
+      relPath: "a.ts",
+      line: 4,
+      column: 9,
+    });
+
+    state.clearPendingReveal();
+    expect(useWorkspaceStore.getState().pendingReveal).toBeNull();
   });
 });

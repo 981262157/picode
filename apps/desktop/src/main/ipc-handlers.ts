@@ -14,6 +14,7 @@ import {
   ReadFileRequestSchema,
   RenameEntryRequestSchema,
   ResizeTerminalRequestSchema,
+  RunProjectCheckRequestSchema,
   type RuntimeInfo,
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
@@ -25,6 +26,7 @@ import {
 } from "@picode/protocol";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
+import type { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import type { WorkspaceFsService } from "./fs-service.js";
 import type { PtyManager } from "./pty-manager.js";
 import type { DesktopRuntimeBridge } from "./runtime-bridge.js";
@@ -71,6 +73,7 @@ export function registerIpcHandlers(
   ptyManager: PtyManager,
   credentialsStorePromise: Promise<DesktopCredentialsStore>,
   runtimeBridge: DesktopRuntimeBridge,
+  diagnosticsService: DesktopDiagnosticsService,
   options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
@@ -109,6 +112,7 @@ export function registerIpcHandlers(
     }
 
     const workspace = await fsService.setWorkspaceRoot(result.filePaths[0]);
+    diagnosticsService.setWorkspaceRoot(workspace.rootPath);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
     await runtimeBridge.setWorkspaceRoot(workspace.rootPath);
@@ -122,6 +126,7 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_SET_ROOT, async (_event, rawPayload: unknown) => {
     const req = parseSchema(SetWorkspaceRootRequestSchema, rawPayload, "SetWorkspaceRootRequest");
     const workspace = await fsService.setWorkspaceRoot(req.rootPath);
+    diagnosticsService.setWorkspaceRoot(workspace.rootPath);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
     await runtimeBridge.setWorkspaceRoot(workspace.rootPath);
@@ -144,22 +149,27 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.FS_WRITE_FILE, async (_event, rawPayload: unknown) => {
     const req = parseSchema(WriteFileRequestSchema, rawPayload, "WriteFileRequest");
-    return fsService.writeFile(req.relPath, req.content);
+    const res = await fsService.writeFile(req.relPath, req.content);
+    diagnosticsService.notifyFileSaved(res.relPath);
+    return res;
   });
 
   ipcMain.handle(IPC_CHANNELS.FS_CREATE_ENTRY, async (_event, rawPayload: unknown) => {
     const req = parseSchema(CreateEntryRequestSchema, rawPayload, "CreateEntryRequest");
     await fsService.createEntry(req);
+    diagnosticsService.notifyFilesystemMutation(req.relPath);
   });
 
   ipcMain.handle(IPC_CHANNELS.FS_RENAME_ENTRY, async (_event, rawPayload: unknown) => {
     const req = parseSchema(RenameEntryRequestSchema, rawPayload, "RenameEntryRequest");
     await fsService.renameEntry(req);
+    diagnosticsService.notifyFilesystemMutation(req.toRelPath);
   });
 
   ipcMain.handle(IPC_CHANNELS.FS_DELETE_ENTRY, async (_event, rawPayload: unknown) => {
     const req = parseSchema(DeleteEntryRequestSchema, rawPayload, "DeleteEntryRequest");
     await fsService.deleteEntry(req);
+    diagnosticsService.notifyFilesystemMutation(req.relPath);
   });
 
   ipcMain.handle(IPC_CHANNELS.TERMINAL_CREATE, (_event, rawPayload: unknown) => {
@@ -254,5 +264,18 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.AGENT_NEW_SESSION, () => {
     return runtimeBridge.newSession();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS_GET_SNAPSHOT, () => {
+    return diagnosticsService.getSnapshot();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS_RUN_CHECKS, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      RunProjectCheckRequestSchema,
+      rawPayload ?? {},
+      "RunProjectCheckRequest",
+    );
+    return diagnosticsService.runChecks(req);
   });
 }
