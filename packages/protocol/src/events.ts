@@ -2,6 +2,15 @@ import { type Static, Type } from "typebox";
 
 export const AgentStreamEventSchema = Type.Union([
   Type.Object({
+    type: Type.Literal("run_start"),
+    sessionId: Type.String(),
+  }),
+  Type.Object({
+    type: Type.Literal("run_end"),
+    sessionId: Type.String(),
+    aborted: Type.Boolean(),
+  }),
+  Type.Object({
     type: Type.Literal("text_delta"),
     sessionId: Type.String(),
     delta: Type.String(),
@@ -16,6 +25,7 @@ export const AgentStreamEventSchema = Type.Union([
     sessionId: Type.String(),
     toolCallId: Type.String(),
     toolName: Type.String(),
+    argsPreview: Type.Optional(Type.String()),
   }),
   Type.Object({
     type: Type.Literal("tool_blocked"),
@@ -30,6 +40,14 @@ export const AgentStreamEventSchema = Type.Union([
     toolCallId: Type.String(),
     toolName: Type.String(),
     isError: Type.Boolean(),
+    outputPreview: Type.Optional(Type.String()),
+    durationMs: Type.Optional(Type.Number()),
+  }),
+  Type.Object({
+    type: Type.Literal("queue_update"),
+    sessionId: Type.String(),
+    steering: Type.Array(Type.String()),
+    followUp: Type.Array(Type.String()),
   }),
   Type.Object({
     type: Type.Literal("error"),

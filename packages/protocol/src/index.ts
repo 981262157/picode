@@ -1,3 +1,17 @@
+export {
+  type AgentActiveModel,
+  AgentActiveModelSchema,
+  type AgentPromptDisposition,
+  AgentPromptDispositionSchema,
+  type AgentPromptMode,
+  AgentPromptModeSchema,
+  type AgentPromptRequest,
+  AgentPromptRequestSchema,
+  type AgentPromptResponse,
+  AgentPromptResponseSchema,
+  type AgentStateSnapshot,
+  AgentStateSnapshotSchema,
+} from "./agent.js";
 export { type AgentStreamEvent, AgentStreamEventSchema } from "./events.js";
 export {
   IPC_CHANNELS,

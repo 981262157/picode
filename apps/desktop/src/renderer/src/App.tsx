@@ -5,11 +5,15 @@ import { BottomPanel } from "./features/workbench/BottomPanel";
 import { StatusBar } from "./features/workbench/StatusBar";
 import { TitleBar } from "./features/workbench/TitleBar";
 import { useI18n } from "./i18n";
+import { useChatStore } from "./stores/chat-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
 const CodeEditorPane = lazy(() =>
   import("./features/editor/CodeEditorPane").then((m) => ({ default: m.CodeEditorPane })),
+);
+const AiChatPanel = lazy(() =>
+  import("./features/ai-panel/AiChatPanel").then((m) => ({ default: m.AiChatPanel })),
 );
 const SettingsModal = lazy(() =>
   import("./features/settings/SettingsModal").then((m) => ({ default: m.SettingsModal })),
@@ -33,11 +37,16 @@ export function App() {
   const settingsOpen = useSettingsStore((s) => s.settingsOpen);
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
 
+  const chatVisible = useChatStore((s) => s.panelVisible);
+  const hydrateAgentState = useChatStore((s) => s.hydrateAgentState);
+  const handleAgentEvent = useChatStore((s) => s.handleAgentEvent);
+
   useEffect(() => {
     let cancelled = false;
 
     void hydrateCurrentWorkspace();
     void hydrateSettings();
+    void hydrateAgentState();
 
     window.picodeBridge
       .getRuntimeInfo()
@@ -54,14 +63,22 @@ export function App() {
       handleWatchEvent(event);
     });
 
+    const unsubAgent = window.picodeBridge.onAgentEvent((event) => {
+      handleAgentEvent(event);
+    });
+
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
-        if (e.key.toLowerCase() === "b") {
+        const lower = e.key.toLowerCase();
+        if (lower === "b") {
           e.preventDefault();
           useWorkspaceStore.getState().toggleExplorer();
         } else if (e.key === "`") {
           e.preventDefault();
           useWorkspaceStore.getState().toggleBottomPanel();
+        } else if (lower === "l") {
+          e.preventDefault();
+          useChatStore.getState().togglePanel();
         } else if (e.key === ",") {
           e.preventDefault();
           const settingsState = useSettingsStore.getState();
@@ -78,9 +95,22 @@ export function App() {
     return () => {
       cancelled = true;
       unsubWatch();
+      unsubAgent();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
-  }, [handleWatchEvent, hydrateCurrentWorkspace, hydrateSettings]);
+  }, [
+    handleAgentEvent,
+    handleWatchEvent,
+    hydrateAgentState,
+    hydrateCurrentWorkspace,
+    hydrateSettings,
+  ]);
+
+  useEffect(() => {
+    if (settings) {
+      void hydrateAgentState();
+    }
+  }, [hydrateAgentState, settings]);
 
   const activeError = fsError ?? ipcError;
   const showOnboarding = Boolean(settings?.needsOnboarding && !settingsOpen);
@@ -116,6 +146,12 @@ export function App() {
           </div>
           <BottomPanel />
         </div>
+
+        {chatVisible && (
+          <Suspense fallback={null}>
+            <AiChatPanel />
+          </Suspense>
+        )}
       </div>
 
       <StatusBar runtimeInfo={runtimeInfo} />

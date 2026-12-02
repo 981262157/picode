@@ -1,4 +1,5 @@
 import {
+  AgentPromptRequestSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
   DeleteCustomProviderRequestSchema,
@@ -26,6 +27,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
 import type { WorkspaceFsService } from "./fs-service.js";
 import type { PtyManager } from "./pty-manager.js";
+import type { DesktopRuntimeBridge } from "./runtime-bridge.js";
 import { probeNodePty, probeWasmSqlite } from "./runtime-checks.js";
 
 let pendingRuntimeInfo: Promise<RuntimeInfo> | undefined;
@@ -68,6 +70,7 @@ export function registerIpcHandlers(
   fsService: WorkspaceFsService,
   ptyManager: PtyManager,
   credentialsStorePromise: Promise<DesktopCredentialsStore>,
+  runtimeBridge: DesktopRuntimeBridge,
   options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
@@ -108,6 +111,7 @@ export function registerIpcHandlers(
     const workspace = await fsService.setWorkspaceRoot(result.filePaths[0]);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
+    await runtimeBridge.setWorkspaceRoot(workspace.rootPath);
     return parseSchema(
       OpenWorkspaceDialogResultSchema,
       { canceled: false, workspace },
@@ -120,6 +124,7 @@ export function registerIpcHandlers(
     const workspace = await fsService.setWorkspaceRoot(req.rootPath);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
+    await runtimeBridge.setWorkspaceRoot(workspace.rootPath);
     return workspace;
   });
 
@@ -190,7 +195,9 @@ export function registerIpcHandlers(
       "SaveProviderConfigRequest",
     );
     const credentialsStore = await credentialsStorePromise;
-    return credentialsStore.saveProviderConfig(req);
+    const state = await credentialsStore.saveProviderConfig(req);
+    await runtimeBridge.syncFromSettings();
+    return state;
   });
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_DELETE_PROVIDER, async (_event, rawPayload: unknown) => {
@@ -200,7 +207,9 @@ export function registerIpcHandlers(
       "DeleteCustomProviderRequest",
     );
     const credentialsStore = await credentialsStorePromise;
-    return credentialsStore.deleteCustomProvider(req);
+    const state = await credentialsStore.deleteCustomProvider(req);
+    await runtimeBridge.syncFromSettings();
+    return state;
   });
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, async (_event, rawPayload: unknown) => {
@@ -216,6 +225,34 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, async (_event, rawPayload: unknown) => {
     const req = parseSchema(UpdateSettingsRequestSchema, rawPayload, "UpdateSettingsRequest");
     const credentialsStore = await credentialsStorePromise;
-    return credentialsStore.updateSettings(req);
+    const state = await credentialsStore.updateSettings(req);
+    if (
+      req.defaultProvider !== undefined ||
+      req.defaultModel !== undefined ||
+      req.defaultThinkingLevel !== undefined ||
+      req.compactionEnabled !== undefined ||
+      req.compactionReserveTokens !== undefined ||
+      req.compactionKeepRecentTokens !== undefined
+    ) {
+      await runtimeBridge.syncFromSettings();
+    }
+    return state;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_GET_STATE, () => {
+    return runtimeBridge.getState();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_SEND_PROMPT, (_event, rawPayload: unknown) => {
+    const req = parseSchema(AgentPromptRequestSchema, rawPayload, "AgentPromptRequest");
+    return runtimeBridge.sendPrompt(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_ABORT, () => {
+    return runtimeBridge.abort();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_NEW_SESSION, () => {
+    return runtimeBridge.newSession();
   });
 }

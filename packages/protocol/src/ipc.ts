@@ -1,5 +1,7 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import type { AgentPromptRequest, AgentPromptResponse, AgentStateSnapshot } from "./agent.js";
+import type { AgentStreamEvent } from "./events.js";
 import type {
   DeleteCustomProviderRequest,
   SaveProviderConfigRequest,
@@ -57,6 +59,11 @@ export const IPC_CHANNELS = {
   SETTINGS_DELETE_PROVIDER: "picode:settings:deleteProvider",
   SETTINGS_TEST_CONNECTION: "picode:settings:testConnection",
   SETTINGS_UPDATE: "picode:settings:update",
+  AGENT_GET_STATE: "picode:agent:getState",
+  AGENT_SEND_PROMPT: "picode:agent:sendPrompt",
+  AGENT_ABORT: "picode:agent:abort",
+  AGENT_NEW_SESSION: "picode:agent:newSession",
+  AGENT_STREAM_EVENT: "picode:agent:streamEvent",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -117,6 +124,11 @@ export interface PicodeBridge {
     req: TestProviderConnectionRequest,
   ) => Promise<TestProviderConnectionResult>;
   updateSettings: (req: UpdateSettingsRequest) => Promise<SettingsState>;
+  getAgentState: () => Promise<AgentStateSnapshot>;
+  sendAgentPrompt: (req: AgentPromptRequest) => Promise<AgentPromptResponse>;
+  abortAgent: () => Promise<void>;
+  newAgentSession: () => Promise<AgentStateSnapshot>;
+  onAgentEvent: (listener: (event: AgentStreamEvent) => void) => () => void;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

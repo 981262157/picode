@@ -1,4 +1,8 @@
 import {
+  type AgentPromptRequest,
+  type AgentPromptResponse,
+  type AgentStateSnapshot,
+  type AgentStreamEvent,
   type CreateEntryRequest,
   type CreateTerminalRequest,
   type DeleteCustomProviderRequest,
@@ -102,6 +106,22 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, req),
   updateSettings: (req: UpdateSettingsRequest): Promise<SettingsState> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, req),
+  getAgentState: (): Promise<AgentStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT_GET_STATE),
+  sendAgentPrompt: (req: AgentPromptRequest): Promise<AgentPromptResponse> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT_SEND_PROMPT, req),
+  abortAgent: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_ABORT),
+  newAgentSession: (): Promise<AgentStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT_NEW_SESSION),
+  onAgentEvent: (listener: (event: AgentStreamEvent) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, payload: AgentStreamEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.AGENT_STREAM_EVENT, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.AGENT_STREAM_EVENT, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

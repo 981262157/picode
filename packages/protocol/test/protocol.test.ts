@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AgentPromptRequestSchema,
+  AgentStateSnapshotSchema,
   AgentStreamEventSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
@@ -66,6 +68,33 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
       sessionId: "s1",
     });
     expect(badEvent.ok).toBe(false);
+
+    expect(
+      validateSchema(AgentStreamEventSchema, {
+        type: "queue_update",
+        sessionId: "s1",
+        steering: ["check error"],
+        followUp: [],
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateSchema(AgentPromptRequestSchema, { text: "Explain this repo", mode: "steer" }).ok,
+    ).toBe(true);
+    expect(validateSchema(AgentPromptRequestSchema, { text: "" }).ok).toBe(false);
+
+    expect(
+      validateSchema(AgentStateSnapshotSchema, {
+        sessionId: "sess-1",
+        cwd: "D:/vscode/picode",
+        isStreaming: false,
+        activeModel: { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+        thinkingLevel: "medium",
+        activeTools: ["read", "bash", "edit", "write"],
+        pendingSteering: [],
+        pendingFollowUp: [],
+      }).ok,
+    ).toBe(true);
   });
 
   it("validates workspace and filesystem operation schemas", () => {

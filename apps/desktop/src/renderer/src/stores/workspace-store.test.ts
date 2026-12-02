@@ -56,6 +56,11 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     deleteCustomProvider: vi.fn(),
     testProviderConnection: vi.fn(),
     updateSettings: vi.fn(),
+    getAgentState: vi.fn(),
+    sendAgentPrompt: vi.fn(),
+    abortAgent: vi.fn(),
+    newAgentSession: vi.fn(),
+    onAgentEvent: vi.fn(() => () => {}),
   };
 }
 

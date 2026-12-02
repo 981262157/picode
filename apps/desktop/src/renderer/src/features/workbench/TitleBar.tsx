@@ -1,6 +1,7 @@
-import { FolderOpen, PanelBottom, PanelLeft, Settings } from "lucide-react";
+import { FolderOpen, PanelBottom, PanelLeft, PanelRight, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
+import { useChatStore } from "../../stores/chat-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
@@ -9,6 +10,8 @@ type OpenMenuKind = "file" | "view" | null;
 export function TitleBar() {
   const t = useI18n();
   const openSettings = useSettingsStore((s) => s.openSettings);
+  const chatVisible = useChatStore((s) => s.panelVisible);
+  const toggleChat = useChatStore((s) => s.togglePanel);
   const [openMenu, setOpenMenu] = useState<OpenMenuKind>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -163,6 +166,17 @@ export function TitleBar() {
               <span>{t.menu.togglePanel}</span>
               <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+`</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                toggleChat();
+              }}
+              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-[var(--pc-text)] hover:bg-[var(--pc-bg-selection)] hover:text-white"
+            >
+              <span>{t.menu.toggleChat}</span>
+              <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+L</span>
+            </button>
           </div>
         )}
       </div>
@@ -197,6 +211,19 @@ export function TitleBar() {
           }`}
         >
           <PanelBottom className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          data-testid="toggle-chat-btn"
+          title={`${t.menu.toggleChat} (Ctrl+L)`}
+          onClick={toggleChat}
+          className={`rounded p-1 transition-colors ${
+            chatVisible
+              ? "text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)]"
+              : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)]"
+          }`}
+        >
+          <PanelRight className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"

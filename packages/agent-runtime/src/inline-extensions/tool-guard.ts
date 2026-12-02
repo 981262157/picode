@@ -16,6 +16,8 @@ export interface ToolGuardOptions {
     toolName: string;
     reason: string;
   }) => Promise<boolean>;
+  /** Optional notification callback emitted whenever a tool call is blocked. */
+  onBlocked?: (event: { toolCallId: string; toolName: string; reason: string }) => void;
 }
 
 const DESTRUCTIVE_SHELL_PATTERNS: readonly RegExp[] = [
@@ -93,7 +95,13 @@ export function createToolGuardExtension(options: ToolGuardOptions): InlineExten
         if (mutationPath !== undefined) {
           const check = isAllowedWorkspacePath(options.workspaceRoot, mutationPath);
           if (!check.allowed) {
-            return { block: true, reason: check.reason };
+            const reason = check.reason ?? `Blocked path: ${mutationPath}`;
+            options.onBlocked?.({
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              reason,
+            });
+            return { block: true, reason };
           }
         }
 
@@ -109,9 +117,15 @@ export function createToolGuardExtension(options: ToolGuardOptions): InlineExten
               });
               if (approved) return undefined;
             }
+            const reason = `Blocked destructive shell command: ${command}`;
+            options.onBlocked?.({
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              reason,
+            });
             return {
               block: true,
-              reason: `Blocked destructive shell command: ${command}`,
+              reason,
             };
           }
         }

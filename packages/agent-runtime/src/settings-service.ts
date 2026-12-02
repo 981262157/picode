@@ -41,6 +41,7 @@ interface UiPreferencesFile {
 interface CustomModelConfig {
   id: string;
   name?: string;
+  api?: string;
   reasoning?: boolean;
   input?: Array<"text" | "image">;
   cost?: {
@@ -309,6 +310,10 @@ export class SettingsCenterService {
     return this.settingsManager;
   }
 
+  getVaultProviderIds(): string[] {
+    return Array.from(this.vaultKeys.keys());
+  }
+
   getUiPreferences(): UiPreferencesFile {
     return { ...this.preferences };
   }
@@ -457,12 +462,27 @@ export class SettingsCenterService {
             .map((m) => ({
               id: m.id.trim(),
               name: m.name?.trim() || m.id.trim(),
+              ...(nextEntry.api ? { api: nextEntry.api } : {}),
               reasoning: Boolean(m.reasoning),
               input: ["text"],
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
               contextWindow: m.contextWindow ?? 128000,
               maxTokens: m.maxTokens ?? 8192,
             }));
+        } else if (!isCustomProvider && req.api?.trim()) {
+          const existingBuiltinModels = this.modelRuntime.getModels(providerId);
+          if (existingBuiltinModels.length > 0) {
+            nextEntry.models = existingBuiltinModels.map((m) => ({
+              id: m.id,
+              name: m.name || m.id,
+              api: nextEntry.api,
+              reasoning: Boolean(m.reasoning),
+              input: ["text"],
+              cost: m.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: m.contextWindow || 128000,
+              maxTokens: m.maxTokens || 8192,
+            }));
+          }
         }
 
         const hasMeaningfulFields =

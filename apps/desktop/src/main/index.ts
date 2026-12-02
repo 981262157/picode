@@ -9,6 +9,7 @@ import { DesktopCredentialsStore, getTitleBarOverlayTheme } from "./credentials-
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 import { PtyManager } from "./pty-manager.js";
+import { DesktopRuntimeBridge } from "./runtime-bridge.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const isSmokeMode = process.env.PICODE_SMOKE_CHECK === "1" || process.argv.includes("--smoke-exit");
@@ -114,21 +115,71 @@ async function runSmokeVerification(
   consoleErrors: string[],
   smokeWorkspace: string,
   smokeAgentDir: string,
+  runtimeBridge: DesktopRuntimeBridge,
 ): Promise<void> {
   let mockServer: ReturnType<typeof createServer> | undefined;
   try {
-    mockServer = createServer((_req, res) => {
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      res.write(
-        `data: ${JSON.stringify({
-          id: "chatcmpl-smoke",
-          object: "chat.completion.chunk",
-          choices: [
-            { index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: "stop" },
-          ],
-        })}\n\n`,
-      );
-      res.end("data: [DONE]\n\n");
+    mockServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(Buffer.from(c)));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        res.writeHead(200, { "content-type": "text/event-stream" });
+
+        if (body.includes("call_smoke_read")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-final",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Checked hello.ts via Pi!" },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Read hello.ts")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-tool",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: "call_smoke_read",
+                        type: "function",
+                        function: {
+                          name: "read",
+                          arguments: JSON.stringify({ path: "hello.ts" }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-smoke",
+              object: "chat.completion.chunk",
+              choices: [
+                { index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: "stop" },
+              ],
+            })}\n\n`,
+          );
+        }
+        res.end("data: [DONE]\n\n");
+      });
     });
     await new Promise<void>((resolve) => mockServer?.listen(0, "127.0.0.1", resolve));
     const addr = mockServer.address();
@@ -398,6 +449,53 @@ async function runSmokeVerification(
       })()
     `);
 
+    // Verify AI Chat Panel streaming, tool execution card, and new chat reset (Slice 1.5)
+    const chatSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        while (!document.querySelector('[data-testid="ai-panel"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const hasAiPanel = Boolean(document.querySelector('[data-testid="ai-panel"]'));
+
+        const inputEl = document.querySelector('[data-testid="chat-input"]');
+        if (inputEl instanceof HTMLTextAreaElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+          setter?.call(inputEl, "Read hello.ts");
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await new Promise((r) => setTimeout(r, 50));
+        document.querySelector('[data-testid="chat-send-btn"]')?.click();
+
+        while (
+          (!document.querySelector('[data-testid="tool-call-card"][data-toolname="read"][data-status="done"]') ||
+            !(document.querySelector('[data-testid="chat-assistant-msg"]')?.textContent ?? "").includes("Checked hello.ts via Pi!")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        const toolCardDone = Boolean(
+          document.querySelector('[data-testid="tool-call-card"][data-toolname="read"][data-status="done"]'),
+        );
+        const assistantText =
+          document.querySelector('[data-testid="chat-assistant-msg"]')?.textContent ?? "";
+        const replyVerified = assistantText.includes("Checked hello.ts via Pi!");
+
+        document.querySelector('[data-testid="chat-new-btn"]')?.click();
+        const clearDeadline = Date.now() + 4000;
+        while (
+          document.querySelectorAll('[data-testid="chat-user-msg"]').length > 0 &&
+          Date.now() < clearDeadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const newChatCleared = document.querySelectorAll('[data-testid="chat-user-msg"]').length === 0;
+
+        return { hasAiPanel, toolCardDone, replyVerified, assistantText, newChatCleared };
+      })()
+    `);
+
     // Verify encrypted credential restores cleanly across a fresh DesktopCredentialsStore instance
     const reloadedStore = await DesktopCredentialsStore.create({
       agentDir: smokeAgentDir,
@@ -416,6 +514,7 @@ async function runSmokeVerification(
         ...smokeResult,
         onboardingVerified,
         settingsSmoke,
+        chatSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -440,6 +539,10 @@ async function runSmokeVerification(
       settingsSmoke.testConnectionOk &&
       settingsSmoke.switchedToLight &&
       settingsSmoke.switchedToZh &&
+      chatSmoke.hasAiPanel &&
+      chatSmoke.toolCardDone &&
+      chatSmoke.replyVerified &&
+      chatSmoke.newChatCleared &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -456,6 +559,7 @@ async function runSmokeVerification(
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
     ptyManager.disposeAll();
+    await runtimeBridge.dispose();
     await fsService.dispose();
     try {
       rmSync(smokeWorkspace, { recursive: true, force: true });
@@ -469,6 +573,7 @@ async function runSmokeVerification(
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
     ptyManager.disposeAll();
+    await runtimeBridge.dispose();
     await fsService.dispose();
     try {
       rmSync(smokeWorkspace, { recursive: true, force: true });
@@ -494,13 +599,35 @@ app.whenReady().then(async () => {
     await fsService.waitForWatcherReady();
   }
 
+  let activeRuntimeBridge: DesktopRuntimeBridge | null = null;
+
+  app.on("before-quit", () => {
+    ptyManager.disposeAll();
+    void activeRuntimeBridge?.dispose();
+    void fsService.dispose();
+  });
+
   const initialTheme = DesktopCredentialsStore.readThemeHint(smokeAgentDir);
   const credentialsStorePromise = DesktopCredentialsStore.create({
     agentDir: smokeAgentDir,
     cwd: smokeWorkspace,
   });
 
-  registerIpcHandlers(fsService, ptyManager, credentialsStorePromise, { liveProbe: isSmokeMode });
+  activeRuntimeBridge = new DesktopRuntimeBridge({
+    credentialsStorePromise,
+    initialCwd: smokeWorkspace,
+    onEvent: (event) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.AGENT_STREAM_EVENT, event);
+        }
+      }
+    },
+  });
+
+  registerIpcHandlers(fsService, ptyManager, credentialsStorePromise, activeRuntimeBridge, {
+    liveProbe: isSmokeMode,
+  });
 
   const [{ win, consoleErrors }] = await Promise.all([
     createMainWindow(initialTheme),
@@ -508,13 +635,14 @@ app.whenReady().then(async () => {
   ]);
 
   if (isSmokeMode && smokeWorkspace && smokeAgentDir) {
-    await runSmokeVerification(win, consoleErrors, smokeWorkspace, smokeAgentDir);
+    await runSmokeVerification(
+      win,
+      consoleErrors,
+      smokeWorkspace,
+      smokeAgentDir,
+      activeRuntimeBridge,
+    );
   }
-});
-
-app.on("before-quit", () => {
-  ptyManager.disposeAll();
-  void fsService.dispose();
 });
 
 app.on("window-all-closed", () => {

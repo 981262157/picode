@@ -29,9 +29,11 @@ export function getTitleBarOverlayTheme(theme: UiTheme): Electron.TitleBarOverla
 
 export class DesktopCredentialsStore {
   private readonly service: SettingsCenterService;
+  private readonly agentDir: string;
 
-  private constructor(service: SettingsCenterService) {
+  private constructor(service: SettingsCenterService, agentDir: string) {
     this.service = service;
+    this.agentDir = agentDir;
   }
 
   /** Fast synchronous read of the UI theme hint so BrowserWindow paints with the right palette immediately. */
@@ -67,7 +69,15 @@ export class DesktopCredentialsStore {
       cwd: options?.cwd,
       encryptor,
     });
-    return new DesktopCredentialsStore(service);
+    return new DesktopCredentialsStore(service, agentDir);
+  }
+
+  getAgentDir(): string {
+    return this.agentDir;
+  }
+
+  getService(): SettingsCenterService {
+    return this.service;
   }
 
   getUiTheme(): UiTheme {
