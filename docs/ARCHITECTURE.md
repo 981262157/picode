@@ -99,16 +99,17 @@ flowchart TB
    - **上下文压缩**：默认复用 Pi 原生自动 **Compaction**（通过 `SettingsManager` 配置开关与模型），仅通过 **`pi.on("session_before_compact", ...)`** 与 `session.compact()` 做薄封装，用于注入工作区关键文件锚点。
 
 #### ADR-03：渐进式代码检查与智能支持（三层落地）
-1. **第一层（开箱即用）**：配置好 Monaco Web Worker，天然获得 JS/TS/JSON/CSS/HTML 的语法高亮与单文件类型提示。
-2. **第二层（主力高性价比方案）**：`lsp-manager` 在后台调用项目原生检查器（如 `tsc --noEmit`、`eslint`、`ruff`），解析结构化行列报错后通过 IPC 传给前端调用 `monaco.editor.setModelMarkers`，实现与 VS Code 一致的红黄波浪线与悬停提示，并同步喂给 `pi-agent`。
-3. **第三层（标准 LSP 实时交互）**：后台以子进程拉起 `typescript-language-server --stdio`（及按需扩展 `pyright` 等），通过轻量 JSON-RPC Bridge 接入 `didOpen` / `didChange` / `publishDiagnostics` / `definition` / `hover` / `completion`，映射到 Monaco `registerDefinitionProvider` 等接口，实现**输入即报错、`Ctrl+点击` 跨文件跳转与完整补全**。
+1. **第一层（开箱即用，Slice 1.2）**：配置好 Monaco Web Worker，获得 JS/TS/JSON/CSS/HTML 语法高亮与基础语法检查；但在接入真实项目级 LSP（Slice 2.3）前，故意将 Monaco 内置 TS/JS Worker 的 `noSemanticValidation` 设为 `true`（仅保留 `noSyntaxValidation: false`），避免隔离的单文件 Worker 对跨文件相对导入或 `node_modules` 产生虚假红线。
+2. **第二层（主力项目级精确检查，Slice 2.1 + 2.2 已落地）**：`@picode/lsp-manager` 在独立 Node 子进程调用 `tsc --noEmit` / `eslint`（由 Electron 主进程使用 JS CLI 入口 + `ELECTRON_RUN_AS_NODE=1` 启动），将结果统一归一化为工作区相对路径 + `file://` URI 的 `DiagnosticItem[]` 存入共享 `DiagnosticsStore`；主进程 `DesktopDiagnosticsService` 通过 `FS_WRITE_FILE` 与 Chokidar（1500ms 自写去重 + 防抖）推送快照，前端调用 `monaco.editor.setModelMarkers(..., "picode-diagnostics", ...)` 绘制波浪线并驱动 Problems 面板点击跳转，未来 `agent-runtime` 也将复用同一 `DiagnosticsStore` 实例。
+3. **第三层（标准 LSP 实时交互，Slice 2.3 计划）**：后台以子进程拉起 `typescript-language-server --stdio`（及按需扩展 `pyright` 等），通过轻量 JSON-RPC Bridge 接入 `didOpen` / `didChange` / `publishDiagnostics` / `definition` / `hover` / `completion`，映射到 Monaco `registerDefinitionProvider` 等接口，实现**输入即报错、`Ctrl+点击` 跨文件跳转与完整补全**。
 
 #### ADR-04：Schema 统一、原生依赖 ABI 与本机工程约束
-- **本机环境已验证**：Node `v24.13.0`（满足 `pi-coding-agent` `>=22.19` 要求）、npm `11.6.2`（无全局 `pnpm`）。
+- **本机与仓库实测基线（截至 Slice 2.2）**：Node `v24.13.0`（满足 `pi-coding-agent` `>=22.19`）、npm `11.6.2`（无全局 `pnpm`）、TypeScript `6.0.3`、Vitest `5.1.2`、Biome `2.6.9`、Electron `45.5.0`（Chromium `156.x`）、React `19.3.1`、Monaco Editor `0.58.0`。
+- **TS 6.0 编译约束**：`tsconfig.base.json` 启用了 `strict`、`noUncheckedIndexedAccess` 与 `verbatimModuleSyntax`，且 TypeScript 6.0 不再隐式加载 `@types/node`；凡使用 Node 内置 API 的工作区包或 Main 配置必须显式声明 `"types": ["node"]`。
 - **单一 Schema 体系（TypeBox）**：`@earendil-works/pi-coding-agent` 全线使用 **`typebox`**（`1.3.27`）定义工具参数（`Type.Object(...)`）。因此 `packages/protocol` **统一采用 TypeBox**（不使用 Zod），实现 `protocol`、IPC 校验、Pi 自定义工具定义之间的零转换单一 Schema 体系。
 - **SQLite 与 `node-pty` 原生模块 ABI 策略**：
   - `node-pty` 与 `better-sqlite3` 均为 C++ 原生模块，与 Electron 内置 Node ABI 强绑定，打包 `.exe` 时极易因 ABI 不匹配崩溃。
-  - **SQLite 决策**：Trace 存储优先采用 **纯 WASM SQLite（如 `sql.js` / `@sqlite.org/sqlite-wasm`）** 以彻底消除原生编译与跨平台打包风险；若后期因大数据量分析必须切换 `better-sqlite3`，则必须与 `node-pty` 一同纳入 `@electron/rebuild` 和 `asarUnpack` 打包清单。
+  - **SQLite 决策**：Trace 存储优先采用 **纯 WASM SQLite（`sql.js` `1.17.0`）** 以彻底消除原生编译与跨平台打包风险；`node-pty` 若在生产打包遇阻，保留基于 `child_process` 的命令行降级策略并纳入 `asarUnpack`。
 
 ---
 
@@ -120,30 +121,37 @@ d:\vscode\picode\
 ├── tsconfig.base.json                  # 统一 TS 编译配置
 ├── docs/
 │   ├── ARCHITECTURE.md                 # 本架构文档
-│   └── EVAL_BENCHMARK.md               # 离线评测实验记录（后期补充）
+│   ├── WORKFLOW.md                     # 单切片 Vibe Coding 协作与验收流程
+│   ├── HANDOFF.md                      # 跨对话最新工程状态与避坑交接文档
+│   └── EVAL_BENCHMARK.md               # 离线评测实验记录（Phase 4 补充）
 ├── packages/
-│   ├── protocol/                       # 【契约层】零重依赖，全栈统一使用 TypeBox
+│   ├── protocol/                       # 【契约层】零重依赖，全栈统一使用 TypeBox（已落地）
 │   │   └── src/
-│   │       ├── ipc.ts                  # Main <-> Renderer 所有 IPC 通道 Schema
-│   │       ├── agent-events.ts         # 流式 delta / tool_call / diff_pending / error
-│   │       ├── lsp.ts                  # Diagnostic / Location / Completion / Hover 类型
-│   │       ├── changeset.ts            # FileChange / Checkpoint / Rollback 数据结构
-│   │       ├── settings.ts             # Provider / ModelRouting / MCP / Safety 配置契约
-│   │       └── rules.ts                # Rules / Context / Telemetry 类型定义
+│   │       ├── ipc.ts                  # Main <-> Renderer 所有 IPC 通道与 PicodeBridge 契约
+│   │       ├── events.ts               # Agent 流式事件 Schema (text_delta / tool / error 等)
+│   │       ├── agent.ts                # Agent 状态、请求、图片/文本多模态附件契约
+│   │       ├── workspace.ts            # 工作区、文件读写与 Chokidar Watch 事件契约
+│   │       ├── terminal.ts             # PTY 创建/写入/缩放/退出契约
+│   │       ├── lsp.ts                  # DiagnosticItem / DiagnosticsSnapshot / CheckRequest
+│   │       ├── settings.ts             # Provider / Model / Theme / Locale / TestConnection
+│   │       ├── path-utils.ts           # Windows/POSIX 路径归一化与 file:// URI 转换
+│   │       ├── changeset.ts            # FileChange / Checkpoint / Rollback 数据结构 [Phase 2.4]
+│   │       └── rules.ts                # Rules / Context / Telemetry 类型定义 [Phase 3/4]
 │   │
-│   ├── agent-runtime/                  # 【AI 内核层】纯 Node.js，不依赖 Electron
+│   ├── agent-runtime/                  # 【AI 内核层】纯 Node.js，不依赖 Electron（MVP 已落地）
 │   │   └── src/
-│   │       ├── session-host.ts         # 封装 createAgentSessionRuntime / ModelRuntime / SettingsManager
-│   │       ├── mode-orchestrator.ts    # Chat / Builder-SOLO / Inline 模式提示词与状态机编排
+│   │       ├── session-host.ts         # 封装 createAgentSessionRuntime / 会话状态机
+│   │       ├── settings-service.ts     # 封装 ModelRuntime / SettingsManager / 凭证加解密桥
+│   │       ├── steering-adapter.ts     # 薄封装 prompt / steer / followUp 与附件映射校验
 │   │       ├── inline-extensions/      # 通过 extensionFactories 注入 Pi 的内联扩展
-│   │       │   ├── safety-guard.ts     # pi.on("tool_call") 拦截器（路径边界与 Shell 门禁）
-│   │       │   ├── mcp-policy.ts       # 包装 createMcpExtension() + 工具审批策略
-│   │       │   ├── rules-injector.ts   # pi.on("before_agent_start") 动态注入规则与上下文
-│   │       │   └── compact-anchor.ts   # pi.on("session_before_compact") 薄封装保留关键锚点
-│   │       ├── steering-adapter.ts     # 薄封装 session.steer() / session.followUp() 对接前端状态
-│   │       └── telemetry.ts            # SQLite (WASM) 全链路 Trace 记录
+│   │       │   ├── tool-guard.ts       # Slice 1.5 基础路径越权与高危命令拦截（待 2.4 扩展）
+│   │       │   ├── mcp-policy.ts       # 包装 createMcpExtension() + 工具审批策略 [Slice 3.4]
+│   │       │   ├── rules-injector.ts   # pi.on("before_agent_start") 动态注入规则 [Slice 3.1]
+│   │       │   └── compact-anchor.ts   # pi.on("session_before_compact") 锚点保留 [Slice 3.1]
+│   │       ├── mode-orchestrator.ts    # Chat / Builder-SOLO / Inline 状态机编排 [Slice 3.2]
+│   │       └── telemetry.ts            # SQLite (WASM) 全链路 Trace 记录 [Slice 4.1]
 │   │
-│   ├── context-engine/                 # 【上下文工程层】纯 Node.js，不依赖 Electron
+│   ├── context-engine/                 # 【上下文工程层】纯 Node.js [Phase 3]
 │   │   └── src/
 │   │       ├── rules-loader.ts         # 解析 AGENTS.md 与 .picode/rules/*.md (4种匹配模式)
 │   │       ├── repo-indexer.ts         # Ripgrep 快速检索 + Tree-sitter AST 符号提取
@@ -151,34 +159,38 @@ d:\vscode\picode\
 │   │
 │   └── lsp-manager/                    # 【语言分析层】纯 Node.js，不依赖 Electron UI
 │       └── src/
-│           ├── lsp-supervisor.ts       # 管理语言服务器生命周期 (ts-language-server / pyright 等)
-│           ├── lsp-jsonrpc.ts          # stdio LSP JSON-RPC 编解码与文档同步
-│           ├── cli-checker.ts          # 项目级全量检查器 (tsc --noEmit / eslint / ruff)
-│           └── diagnostics-store.ts    # 统一聚合实时 Diagnostics 供前端标红与 Agent 查询
+│           ├── cli-checker.ts          # 项目级检查器 (tsc --noEmit / eslint JSON 解析) [已落地]
+│           ├── diagnostics-store.ts    # 统一聚合实时 Diagnostics 供 UI 与 Agent 查询 [已落地]
+│           ├── lsp-supervisor.ts       # 管理语言服务器生命周期 (ts-language-server) [Slice 2.3]
+│           └── lsp-jsonrpc.ts          # stdio LSP JSON-RPC 编解码与文档同步 [Slice 2.3]
 │
 ├── apps/
 │   └── desktop/                        # 【Electron 桌面端宿主】
 │       ├── electron.vite.config.ts     # electron-vite 统一构建 Main / Preload / Renderer
 │       └── src/
 │           ├── main/
-│           │   ├── index.ts            # BrowserWindow / WebContentsView 创建与安全策略
+│           │   ├── index.ts            # BrowserWindow 创建、无框 TitleBarOverlay 与 Smoke 门禁
 │           │   ├── ipc-handlers.ts     # TypeBox 校验并分发 Renderer 请求至后台模块
-│           │   ├── fs-service.ts       # 文件读写、Chokidar 文件监听、Git 状态
-│           │   ├── checkpoint-store.ts # 任务级基线快照与一键 Rollback
-│           │   ├── credentials-store.ts# 对接 safeStorage 与 ModelRuntime authPath/modelsPath
-│           │   ├── pty-manager.ts      # node-pty 终端管理（含 Windows PowerShell 适配与降级）
-│           │   └── runtime-bridge.ts   # 启动与管理 agent-runtime / lsp-manager 后台进程
+│           │   ├── fs-service.ts       # 文件读写、Chokidar 文件监听与工作区沙箱校验
+│           │   ├── diagnostics-service.ts # Main 侧诊断调度、防抖与 Chokidar 自写去重 [已落地]
+│           │   ├── credentials-store.ts# Electron 异步 safeStorage 适配与 Theme 首屏预读 [已落地]
+│           │   ├── pty-manager.ts      # node-pty 终端管理（含 Windows ConPTY 与微批处理）
+│           │   ├── runtime-bridge.ts   # 懒加载管理 PiSessionHost 生命周期
+│           │   ├── runtime-checks.ts   # node-pty / sql.js 启动及冒烟探测
+│           │   └── checkpoint-store.ts # 任务级基线快照与一键 Rollback [Slice 2.4]
 │           ├── preload/
 │           │   └── index.ts            # contextBridge 暴露白名单 API 给前端
-│           └── renderer/               # React 19 + Tailwind + Monaco + xterm.js
-│               ├── stores/             # Zustand 状态 (工作区/Tabs/会话树/ChangeSet/Settings)
-│               ├── features/workbench/ # 三栏可拖拽布局、文件树、多 Tab 管理
-│               ├── features/editor/    # Monaco 封装、Markers 映射、DiffEditor、Inline Edit 浮层
-│               ├── features/terminal/  # xterm.js 终端面板与 Problems 错误列表
-│               ├── features/preview/   # Live Preview 控制条与 Console 报错桥接
-│               ├── features/ai-panel/  # Chat / Builder / 树形分支图 / @选择器 / 审批卡片
-│               ├── features/settings/  # 设置中心 (API Key / 模型路由 / MCP 配置 / 安全策略)
-│               └── features/insights/  # SQLite Trace 可视化与模型对比看板
+│           └── renderer/src/           # React 19 + Tailwind + Monaco + xterm.js + i18n
+│               ├── stores/             # Zustand (workspace / chat / settings / diagnostics)
+│               ├── i18n/               # en-US 默认英文界面 + zh-CN 可切换语言包
+│               ├── features/workbench/ # TitleBar / BottomPanel / StatusBar
+│               ├── features/explorer/  # 懒加载工作区 FileTree
+│               ├── features/editor/    # CodeEditorPane / EditorTabs / diagnostics-markers
+│               ├── features/terminal/  # TerminalView (xterm.js) / ProblemsView
+│               ├── features/preview/   # Live Preview 控制条与 Console 报错桥接 [Slice 3.5]
+│               ├── features/ai-panel/  # AiChatPanel / MarkdownView / ToolCallCard / attachment-utils
+│               ├── features/settings/  # SettingsModal / OnboardingModal / Providers & Appearance
+│               └── features/insights/  # SQLite Trace 可视化看板 [Slice 4.1]
 │
 └── evals/                              # 【离线评测套件】脱离 Electron 批量验证 Agent 效果
     ├── tasks/                          # 真实小型 Repo 的 Bug 修复与单测补全任务
@@ -340,23 +352,23 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 
 ## 7. 分阶段迭代路线（Vibe Coding 落地节奏）
 
-### Phase 0：Monorepo 脚手架与最小桌面壳验证（2~3 天）
+### Phase 0：Monorepo 脚手架与最小桌面壳验证（2~3 天，已完成 `12365bf`..`1ff7274`）
 - 初始化根 `package.json`（npm workspaces）与 `tsconfig.base.json`。
 - 安装并实测验证 `@earendil-works/pi-coding-agent`（`1.7.0`）与 `typebox` 在本机 Node `v24.13.0` 下的 SDK 最小调用（`createAgentSession` / `ModelRuntime` / `SettingsManager`）。
 - 用 `electron-vite` 搭起 `apps/desktop` 最小窗口（加载 React + Tailwind + Monaco 编辑器组件），并提前验证 Windows 下 `node-pty` 编译/降级策略与 WASM SQLite 初始化。
 - 编写 `packages/protocol` 第一版 TypeBox 契约。
 - **验收标准**：`npm run typecheck` 通过，打开独立桌面窗口能加载空白 Monaco 编辑器并正常通信 IPC。
 
-### Phase 1：基础 IDE 工作台 + 设置中心 + Pi Chat MVP（4~5 天）
+### Phase 1：基础 IDE 工作台 + 设置中心 + Pi Chat MVP（4~5 天，已完成 `8e9146d`..`ffd22bc`）
 - 实现 `fs-service.ts`（工作区打开、文件树、保存与文件变更监听）与 `pty-manager.ts`（底部 `xterm.js` 真终端）。
-- 实现基础 **Settings & Credentials Center**（接入 `ModelRuntime` + `SettingsManager`，能配置 API Key、测试连通性并选择默认模型）。
-- 实现 `agent-runtime` 基础会话宿主（`createAgentSessionRuntime` + `steering-adapter.ts`），连接右侧 Chat 面板完成流式对话、工具调用卡片及读写文件/终端闭环。
+- 实现基础 **Settings & Credentials Center**（接入 `ModelRuntime` + `SettingsManager` + 异步 `safeStorage`，支持 VS Code 深浅色主题、中英文切换、Onboarding 引导与连通性测试）。
+- 实现 `agent-runtime` 基础会话宿主（`createAgentSessionRuntime` + `steering-adapter.ts` + `tool-guard.ts`），连接右侧 Chat 面板完成流式对话、工具调用卡片及读写文件/终端闭环。
 - **Slice 1.6 补充**：支持在 Chat 输入框上传、剪贴板粘贴（`Ctrl+V` 截图）与拖拽图片（对接 Pi `ImageContent[]` 与模型 `supportsImageInput` 校验）及外部文本/日志文件附件（工作区内代码 `@file` 按预算注入仍在 Phase 3 落地）。
 - **验收标准**：可在 Pi-Code 独立窗口中配置好 Key，打开任意本地项目，边写代码/用终端，边让 AI 助手分析与改文件（含截图和日志提问）。
 
-### Phase 2：代码检查闭环与 Diff 审查流（5~7 天）
-- 搭建 `packages/lsp-manager`：先落地项目级检查器（`tsc --noEmit` / `eslint`）+ Monaco `setModelMarkers` 报错标红与底部 Problems 面板；随后接通 `typescript-language-server` 实现 `definition` / `hover` / `completion`。
-- 实现 `safety-guard.ts`（`pi.on("tool_call")` 拦截）+ `ChangeSet` + `Monaco DiffEditor` 审查模式 + `checkpoint-store.ts` 快照回滚。
+### Phase 2：代码检查闭环与 Diff 审查流（5~7 天，Slice 2.1–2.2 已完成 `d027b7f`..`e07b8de`，待 Slice 2.3–2.4）
+- 搭建 `packages/lsp-manager`：已落地项目级检查器（`tsc --noEmit` / `eslint`）+ `DesktopDiagnosticsService` + Monaco `setModelMarkers` 报错标红与底部 Problems 点击跳转（Slice 2.1–2.2）；下一步接通 `typescript-language-server` 实现 `definition` / `hover` / `completion`（Slice 2.3）。
+- 实现 `safety-guard.ts`（扩展 `pi.on("tool_call")` 拦截）+ `ChangeSet` + `Monaco DiffEditor` 审查模式 + `checkpoint-store.ts` 快照回滚（Slice 2.4）。
 - **验收标准**：编辑器具备真实报错标红与跳转；Agent 改代码进入待审 Diff 视图，可 Accept / Reject / 一键回滚。
 
 ### Phase 3：Trae SOLO 亮点对齐（Builder + Inline Edit + Preview + MCP，1~2 周）
@@ -373,16 +385,30 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 
 ---
 
-## 8. Electron + Windows + Vibe Coding 专属防坑清单
+## 8. Electron + Windows + Vibe Coding 专属防坑清单（结合实测踩坑持续更新）
 
 1. **严格遵守模块边界**：`agent-runtime`、`context-engine`、`lsp-manager` 绝对不能导入 `electron` 或 `window`；任何系统/编辑器能力通过接口回调注入。
-2. **先改 `packages/protocol` 再让 AI 改上下游**：前后端与多进程间所有事件与工具入参统一用 **TypeBox** 约束，变更接口先跑通 `tsc --noEmit` 再写实现。
-3. **Electron 安全策略与 IPC 收敛**：坚持 `contextIsolation: true`、`nodeIntegration: false`，严禁在 Renderer 直接暴露裸 `fs`/`child_process`，API Key 等敏感凭证通过 `safeStorage` / 主进程托管，不直接落到 Renderer `localStorage`。
-4. **原生模块 ABI 避坑（`node-pty` 与 SQLite 双重注意）**：
-   - `node-pty`（以及若选用的 `better-sqlite3`）均为 C++ 原生模块，必须对齐 Electron 内置 Node ABI（Phase 0 即验证 `@electron/rebuild` 与 `asarUnpack`）；
-   - Trace 数据库优先使用 **WASM 版 SQLite（`sql.js` / `@sqlite.org/sqlite-wasm`）**，免除数据库原生编译；`node-pty` 同时保留一层基于 `child_process` 的只读命令通道做兜底。
-5. **Windows 路径与编码规范**：LSP 标准协议使用 `file:///d:/...` 格式 URI 且对大小写/斜杠敏感，须在 `protocol` 或基础工具中封装统一的 `normalizePath` / `pathToFileUri` 转换器。
-6. **Monaco Worker 与打包路径**：在 `electron-vite` 中显式配置 Monaco Web Worker 的静态资源解析与 `MonacoEnvironment.getWorker`，避免开发环境正常、打包为生产 `.exe` 后 Worker 报错 404 导致语法校验失效。
+2. **TypeScript 6.0 `"types"` 约束与工作区构建顺序**：
+   - 本仓库使用 `typescript@6.0.3`（默认不隐式加载全局 `@types/*`），所有 Node 包与 Electron Main 配置必须显式写入 `"types": ["node"]`；
+   - `electron.vite.config.ts` 中主进程构建产物 `out/main/index.mjs` 会保持 `@picode/agent-runtime` 与 `@picode/lsp-manager` 为外部依赖导入，而 `@picode/protocol` 内联；因此**修改任何工作区包后必须先执行 `npm run build:packages`**（按 `protocol -> lsp-manager -> agent-runtime` 顺序编译出 `dist/`），再执行 `@picode/desktop` 的 `typecheck` / `build` / `smoke`。新增工作区依赖后需运行 `npm install --prefer-offline --no-audit` 刷新 `node_modules/@picode/*` 软链。
+   - **Phase 4 打包提醒**：运行 `electron-builder` 打包独立 `.exe` 时，需确保工作区包被正确打入或解除外部化，避免便携版缺少软链指向而启动报错。
+3. **主进程派生 CLI 子进程与 Windows `.cmd` 陷阱（已实测）**：
+   - 在 Electron 主进程中 `process.execPath` 指向的是 `electron.exe` 而非系统 `node.exe`；且 Node 22+ 在 Windows 上直接 `spawn("tool.cmd")`（`shell: false`）会抛出 `EINVAL`。
+   - **标准做法**（已在 `cli-checker.ts` 验证，Slice 2.3 LSP 需沿用）：优先按 `workspaceRoot` 与 `extraSearchRoots`（包含 `app.getAppPath()` 与 `process.resourcesPath`）向上解析 `node_modules/.../bin/*.js` 入口脚本，并以 `{ ...process.env, ELECTRON_RUN_AS_NODE: "1" }` 配合 `process.execPath` 执行，彻底绕过 `.cmd` 与 `cmd.exe` 黑框/壳注入风险；仅当找不到 JS 入口时才回退至平台可执行文件。
+4. **Electron 安全策略、无框窗口与 `safeStorage` 异步接口（已实测）**：
+   - 坚持 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`，严禁在 Renderer 暴露裸 `fs`/`child_process`。
+   - Electron 45 中请优先使用 `safeStorage.isAsyncEncryptionAvailable()`、`encryptStringAsync()` 与 `decryptStringAsync()`（返回 `{ result }`），避免阻塞主进程事件循环；明文 API Key 绝不下发给 Renderer，界面仅展示 `sk-***1234` 掩码，默认界面语言为英文（可在 Settings 切换 `zh-CN`），深浅色切换同步更新 `BrowserWindow.setTitleBarOverlay`。
+5. **Monaco 孤立 Worker 误报与 DOM 装饰异步绘制（Slice 2.2 实测）**：
+   - 未接入跨文件真实 Language Server（Slice 2.3）前，必须保持 `monaco.typescript.typescriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false })`，防止单文件 Worker 因看不到项目 `tsconfig.json` / `node_modules` 而与 `DiagnosticsStore` 标红打架；
+   - `monaco.editor.setModelMarkers` 同步更新 Model 标记数据，但 `.monaco-editor .squiggly-error` DOM 节点是在下一渲染帧（RAF）异步绘制的，写 UI/Smoke 断言时需显式等待渲染完成。
+6. **保存防重与 Chokidar 文件监听去重（Slice 2.2 实测）**：
+   - 通过 `FS_WRITE_FILE` 保存后，底层磁盘会在 ~100–300ms 后再触发一次 `chokidar` `change` 事件；`DesktopDiagnosticsService` 通过 1500ms `recentSelfWrites` 窗口抑制同一文件紧随其后的重复自写检查，同时保留外部 AI 修改/终端改文件触发 350ms 防抖检查的能力。
+   - **多来源诊断合并约定（Slice 2.3 预警）**：`DiagnosticsStore` 按 `DiagnosticSource`（`tsc`、`eslint`、`lsp`）隔离存储，后续接入实时 `typescript-language-server` 时需协调好文件级 `"lsp"` 实时诊断与项目级 `"tsc"` 诊断的 Owner/展示去重，避免同一错误双倍渲染。
+7. **Windows PowerShell 5.1、路径大小写与原生模块兜底**：
+   - Windows 终端默认 Shell 为 PowerShell 5.1，**禁止在命令中使用 `&&`**（需改用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`）；
+   - 所有路径比对与 URI 构造必须统一经 `@picode/protocol` 的 `normalizePathSlashes` / `isSameNormalizedPath` / `pathToFileUri` 处理；
+   - `node-pty` 在 `--smoke-exit` 快速退出时可能因 ConPTY 异步清理打印 `conpty_console_list_agent.js: AttachConsole failed`，只要 `ELECTRON_SMOKE_OK` 全项通过且主进程退出码为 `0` 即可视为退出竞态提示；生产环境 `before-quit` 应确保释放 PTY、FS Watcher、Diagnostics 与 Runtime 资源。
+8. **Monaco Worker 与打包路径**：在 `electron-vite` 中显式配置 Monaco Web Worker 的静态资源解析与 `MonacoEnvironment.getWorker`，避免开发环境正常、打包为生产 `.exe` 后 Worker 报错 404 导致语法校验失效。
 
 ---
 

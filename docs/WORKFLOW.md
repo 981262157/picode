@@ -188,9 +188,10 @@ git commit -m "feat(slice-1.2): add monaco multi-tab editor and dirty state"
 
 ### 4.3 开启新对话窗口的冷启动交接
 不要指望 AI 记住几天前几十轮聊天里的零碎细节。每次新开会话，只需让它先读：
-1. `docs/ARCHITECTURE.md`（总体边界）
-2. `docs/WORKFLOW.md`（当前做到哪一个 Slice）
-3. `packages/protocol/src/`（当前真实契约）
+1. `docs/HANDOFF.md`（当前真实进度、已提交基线、已踩坑汇总与下一切片起步指引）
+2. `docs/ARCHITECTURE.md`（总体架构、模块边界与防坑约束）
+3. `docs/WORKFLOW.md`（确认当前要执行的单个 Slice 范围）
+4. `packages/protocol/src/`（当前真实 TypeBox 契约）
 
 ---
 
