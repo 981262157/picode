@@ -45,6 +45,12 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
       delete files[relPath];
     }),
     onFsWatchEvent: vi.fn(() => () => {}),
+    createTerminal: vi.fn(async () => ({ id: "term-1", shell: "powershell", cwd: "D:/mock-ws" })),
+    writeTerminal: vi.fn(async () => {}),
+    resizeTerminal: vi.fn(async () => {}),
+    killTerminal: vi.fn(async () => {}),
+    onTerminalData: vi.fn(() => () => {}),
+    onTerminalExit: vi.fn(() => () => {}),
   };
 }
 

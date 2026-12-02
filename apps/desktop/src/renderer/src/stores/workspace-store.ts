@@ -23,6 +23,9 @@ interface WorkspaceState {
   activeTabPath: string | null;
   cursorPos: { line: number; column: number };
   explorerVisible: boolean;
+  bottomPanelVisible: boolean;
+  bottomPanelTab: "terminal" | "problems";
+  bottomPanelHeight: number;
   errorMessage: string | null;
 
   hydrateCurrentWorkspace: () => Promise<void>;
@@ -36,6 +39,9 @@ interface WorkspaceState {
   updateTabDraft: (relPath: string, content: string) => void;
   setCursorPos: (line: number, column: number) => void;
   toggleExplorer: () => void;
+  toggleBottomPanel: () => void;
+  setBottomPanelTab: (tab: "terminal" | "problems") => void;
+  setBottomPanelHeight: (height: number) => void;
   saveTab: (relPath?: string) => Promise<void>;
   saveAllTabs: () => Promise<void>;
   createEntry: (parentRelPath: string, name: string, kind: FsEntryKind) => Promise<void>;
@@ -95,11 +101,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   activeTabPath: null,
   cursorPos: { line: 1, column: 1 },
   explorerVisible: true,
+  bottomPanelVisible: true,
+  bottomPanelTab: "terminal",
+  bottomPanelHeight: 220,
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
   setCursorPos: (line: number, column: number) => set({ cursorPos: { line, column } }),
   toggleExplorer: () => set((state) => ({ explorerVisible: !state.explorerVisible })),
+  toggleBottomPanel: () => set((state) => ({ bottomPanelVisible: !state.bottomPanelVisible })),
+  setBottomPanelTab: (tab) => set({ bottomPanelTab: tab, bottomPanelVisible: true }),
+  setBottomPanelHeight: (height) =>
+    set({ bottomPanelHeight: Math.max(120, Math.min(520, Math.round(height))) }),
 
   hydrateCurrentWorkspace: async () => {
     try {

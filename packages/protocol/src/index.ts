@@ -15,6 +15,22 @@ export {
 } from "./ipc.js";
 export { isSameNormalizedPath, normalizePathSlashes, pathToFileUri } from "./path-utils.js";
 export {
+  type CreateTerminalRequest,
+  CreateTerminalRequestSchema,
+  type KillTerminalRequest,
+  KillTerminalRequestSchema,
+  type ResizeTerminalRequest,
+  ResizeTerminalRequestSchema,
+  type TerminalDataEvent,
+  TerminalDataEventSchema,
+  type TerminalExitEvent,
+  TerminalExitEventSchema,
+  type TerminalInfo,
+  TerminalInfoSchema,
+  type WriteTerminalRequest,
+  WriteTerminalRequestSchema,
+} from "./terminal.js";
+export {
   type CreateEntryRequest,
   CreateEntryRequestSchema,
   type DeleteEntryRequest,

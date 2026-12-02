@@ -1,6 +1,15 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type {
+  CreateTerminalRequest,
+  KillTerminalRequest,
+  ResizeTerminalRequest,
+  TerminalDataEvent,
+  TerminalExitEvent,
+  TerminalInfo,
+  WriteTerminalRequest,
+} from "./terminal.js";
+import type {
   CreateEntryRequest,
   DeleteEntryRequest,
   FsWatchEvent,
@@ -29,6 +38,12 @@ export const IPC_CHANNELS = {
   FS_RENAME_ENTRY: "picode:fs:renameEntry",
   FS_DELETE_ENTRY: "picode:fs:deleteEntry",
   FS_WATCH_EVENT: "picode:fs:watchEvent",
+  TERMINAL_CREATE: "picode:terminal:create",
+  TERMINAL_WRITE: "picode:terminal:write",
+  TERMINAL_RESIZE: "picode:terminal:resize",
+  TERMINAL_KILL: "picode:terminal:kill",
+  TERMINAL_DATA: "picode:terminal:data",
+  TERMINAL_EXIT: "picode:terminal:exit",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -76,6 +91,12 @@ export interface PicodeBridge {
   renameEntry: (req: RenameEntryRequest) => Promise<void>;
   deleteEntry: (req: DeleteEntryRequest) => Promise<void>;
   onFsWatchEvent: (listener: (event: FsWatchEvent) => void) => () => void;
+  createTerminal: (req: CreateTerminalRequest) => Promise<TerminalInfo>;
+  writeTerminal: (req: WriteTerminalRequest) => Promise<void>;
+  resizeTerminal: (req: ResizeTerminalRequest) => Promise<void>;
+  killTerminal: (req: KillTerminalRequest) => Promise<void>;
+  onTerminalData: (listener: (event: TerminalDataEvent) => void) => () => void;
+  onTerminalExit: (listener: (event: TerminalExitEvent) => void) => () => void;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AgentStreamEventSchema,
   CreateEntryRequestSchema,
+  CreateTerminalRequestSchema,
   FsWatchEventSchema,
   isSameNormalizedPath,
   ListDirResponseSchema,
@@ -11,7 +12,10 @@ import {
   pathToFileUri,
   ReadFileResponseSchema,
   RenameEntryRequestSchema,
+  ResizeTerminalRequestSchema,
   RuntimeInfoSchema,
+  TerminalDataEventSchema,
+  TerminalExitEventSchema,
   validateSchema,
 } from "../src/index.js";
 
@@ -98,6 +102,21 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         parentRelPath: "src",
       }).ok,
     ).toBe(true);
+  });
+
+  it("validates terminal IPC request and event schemas", () => {
+    expect(
+      validateSchema(CreateTerminalRequestSchema, { cols: 80, rows: 24, cwd: "D:/vscode/picode" })
+        .ok,
+    ).toBe(true);
+    expect(validateSchema(CreateTerminalRequestSchema, { cols: 1, rows: 0 }).ok).toBe(false);
+    expect(
+      validateSchema(ResizeTerminalRequestSchema, { id: "term-1", cols: 120, rows: 30 }).ok,
+    ).toBe(true);
+    expect(validateSchema(TerminalDataEventSchema, { id: "term-1", data: "hello\r\n" }).ok).toBe(
+      true,
+    );
+    expect(validateSchema(TerminalExitEventSchema, { id: "term-1", exitCode: 0 }).ok).toBe(true);
   });
 
   it("normalizes Windows paths and file URIs consistently", () => {

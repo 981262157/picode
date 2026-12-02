@@ -1,8 +1,10 @@
 import {
   type CreateEntryRequest,
+  type CreateTerminalRequest,
   type DeleteEntryRequest,
   type FsWatchEvent,
   IPC_CHANNELS,
+  type KillTerminalRequest,
   type ListDirRequest,
   type ListDirResponse,
   type OpenWorkspaceDialogResult,
@@ -12,11 +14,16 @@ import {
   type ReadFileRequest,
   type ReadFileResponse,
   type RenameEntryRequest,
+  type ResizeTerminalRequest,
   type RuntimeInfo,
   type SetWorkspaceRootRequest,
+  type TerminalDataEvent,
+  type TerminalExitEvent,
+  type TerminalInfo,
   type WorkspaceInfo,
   type WriteFileRequest,
   type WriteFileResponse,
+  type WriteTerminalRequest,
 } from "@picode/protocol";
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 
@@ -49,6 +56,32 @@ const bridge: PicodeBridge = {
     ipcRenderer.on(IPC_CHANNELS.FS_WATCH_EVENT, handler);
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.FS_WATCH_EVENT, handler);
+    };
+  },
+  createTerminal: (req: CreateTerminalRequest): Promise<TerminalInfo> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_CREATE, req),
+  writeTerminal: (req: WriteTerminalRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_WRITE, req),
+  resizeTerminal: (req: ResizeTerminalRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_RESIZE, req),
+  killTerminal: (req: KillTerminalRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_KILL, req),
+  onTerminalData: (listener: (event: TerminalDataEvent) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, payload: TerminalDataEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.TERMINAL_DATA, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_DATA, handler);
+    };
+  },
+  onTerminalExit: (listener: (event: TerminalExitEvent) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, payload: TerminalExitEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.TERMINAL_EXIT, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_EXIT, handler);
     };
   },
 };

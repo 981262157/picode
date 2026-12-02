@@ -1,7 +1,9 @@
 import {
   CreateEntryRequestSchema,
+  CreateTerminalRequestSchema,
   DeleteEntryRequestSchema,
   IPC_CHANNELS,
+  KillTerminalRequestSchema,
   ListDirRequestSchema,
   OpenWorkspaceDialogResultSchema,
   PingRequestSchema,
@@ -9,13 +11,16 @@ import {
   parseSchema,
   ReadFileRequestSchema,
   RenameEntryRequestSchema,
+  ResizeTerminalRequestSchema,
   type RuntimeInfo,
   RuntimeInfoSchema,
   SetWorkspaceRootRequestSchema,
   WriteFileRequestSchema,
+  WriteTerminalRequestSchema,
 } from "@picode/protocol";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import type { WorkspaceFsService } from "./fs-service.js";
+import type { PtyManager } from "./pty-manager.js";
 import { probeNodePty, probeWasmSqlite } from "./runtime-checks.js";
 
 let pendingRuntimeInfo: Promise<RuntimeInfo> | undefined;
@@ -51,7 +56,7 @@ function collectRuntimeInfo(): Promise<RuntimeInfo> {
   return pendingRuntimeInfo;
 }
 
-export function registerIpcHandlers(fsService: WorkspaceFsService): void {
+export function registerIpcHandlers(fsService: WorkspaceFsService, ptyManager: PtyManager): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
     const req = parseSchema(PingRequestSchema, rawPayload, "PingRequest");
     return parseSchema(
@@ -132,5 +137,26 @@ export function registerIpcHandlers(fsService: WorkspaceFsService): void {
   ipcMain.handle(IPC_CHANNELS.FS_DELETE_ENTRY, async (_event, rawPayload: unknown) => {
     const req = parseSchema(DeleteEntryRequestSchema, rawPayload, "DeleteEntryRequest");
     await fsService.deleteEntry(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TERMINAL_CREATE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(CreateTerminalRequestSchema, rawPayload, "CreateTerminalRequest");
+    const currentWorkspaceRoot = fsService.getCurrentWorkspace()?.rootPath;
+    return ptyManager.create(req, currentWorkspaceRoot);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TERMINAL_WRITE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(WriteTerminalRequestSchema, rawPayload, "WriteTerminalRequest");
+    ptyManager.write(req.id, req.data);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TERMINAL_RESIZE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(ResizeTerminalRequestSchema, rawPayload, "ResizeTerminalRequest");
+    ptyManager.resize(req.id, req.cols, req.rows);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TERMINAL_KILL, (_event, rawPayload: unknown) => {
+    const req = parseSchema(KillTerminalRequestSchema, rawPayload, "KillTerminalRequest");
+    ptyManager.kill(req.id);
   });
 }

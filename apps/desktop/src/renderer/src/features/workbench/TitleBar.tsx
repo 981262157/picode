@@ -1,4 +1,4 @@
-import { FolderOpen, PanelLeft } from "lucide-react";
+import { FolderOpen, PanelBottom, PanelLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/en";
 import { useWorkspaceStore } from "../../stores/workspace-store";
@@ -14,10 +14,12 @@ export function TitleBar() {
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const tabsByPath = useWorkspaceStore((s) => s.tabsByPath);
   const explorerVisible = useWorkspaceStore((s) => s.explorerVisible);
+  const bottomPanelVisible = useWorkspaceStore((s) => s.bottomPanelVisible);
   const openWorkspaceDialog = useWorkspaceStore((s) => s.openWorkspaceDialog);
   const saveTab = useWorkspaceStore((s) => s.saveTab);
   const saveAllTabs = useWorkspaceStore((s) => s.saveAllTabs);
   const toggleExplorer = useWorkspaceStore((s) => s.toggleExplorer);
+  const toggleBottomPanel = useWorkspaceStore((s) => s.toggleBottomPanel);
 
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
   const hasDirtyTabs = openTabs.some((p) => tabsByPath[p]?.isDirty);
@@ -135,6 +137,17 @@ export function TitleBar() {
               <span>{t.menu.toggleExplorer}</span>
               <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+B</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                toggleBottomPanel();
+              }}
+              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-[var(--pc-text)] hover:bg-[var(--pc-bg-selection)] hover:text-white"
+            >
+              <span>{t.menu.togglePanel}</span>
+              <span className="text-[11px] text-[var(--pc-text-muted)]">Ctrl+`</span>
+            </button>
           </div>
         )}
       </div>
@@ -157,6 +170,18 @@ export function TitleBar() {
           }`}
         >
           <PanelLeft className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          title={`${t.menu.togglePanel} (Ctrl+\`)`}
+          onClick={toggleBottomPanel}
+          className={`rounded p-1 transition-colors ${
+            bottomPanelVisible
+              ? "text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)]"
+              : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)]"
+          }`}
+        >
+          <PanelBottom className="h-3.5 w-3.5" />
         </button>
       </div>
     </header>

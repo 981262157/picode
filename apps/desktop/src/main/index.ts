@@ -6,6 +6,7 @@ import { IPC_CHANNELS } from "@picode/protocol";
 import { app, BrowserWindow, Menu } from "electron";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
+import { PtyManager } from "./pty-manager.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const isSmokeMode = process.env.PICODE_SMOKE_CHECK === "1" || process.argv.includes("--smoke-exit");
@@ -40,6 +41,23 @@ const fsService = new WorkspaceFsService({
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC_CHANNELS.FS_WATCH_EVENT, event);
+      }
+    }
+  },
+});
+
+const ptyManager = new PtyManager({
+  onData: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.TERMINAL_DATA, event);
+      }
+    }
+  },
+  onExit: (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, event);
       }
     }
   },
@@ -178,7 +196,36 @@ async function runSmokeVerification(
           await new Promise((r) => setTimeout(r, 50));
         }
 
-        const ping = await window.picodeBridge.ping({ message: "slice1.2", sentAt: Date.now() });
+        // Verify Bottom Panel, xterm.js terminal UI, and Problems panel skeleton (Slice 1.3)
+        const hasBottomPanel = Boolean(document.querySelector('[data-testid="bottom-panel"]'));
+        while (!document.querySelector('[data-testid="terminal-container"] .xterm') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const hasTerminalXterm = Boolean(
+          document.querySelector('[data-testid="terminal-container"] .xterm'),
+        );
+
+        const problemsTab = document.querySelector('[data-testid="panel-tab-problems"]');
+        if (problemsTab instanceof HTMLButtonElement) problemsTab.click();
+        while (!document.querySelector('[data-testid="problems-container"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const hasProblemsPanel = Boolean(document.querySelector('[data-testid="problems-container"]'));
+
+        const terminalTab = document.querySelector('[data-testid="panel-tab-terminal"]');
+        if (terminalTab instanceof HTMLButtonElement) terminalTab.click();
+        const termDeadline = Date.now() + 8000;
+        while (
+          (document.querySelector('[data-testid="terminal-container"] .xterm-rows')?.textContent?.trim().length ?? 0) === 0 &&
+          Date.now() < termDeadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+
+        const xtermInput = document.querySelector('[data-testid="terminal-container"] .xterm-helper-textarea');
+        if (xtermInput instanceof HTMLElement) xtermInput.focus();
+
+        const ping = await window.picodeBridge.ping({ message: "slice1.3", sentAt: Date.now() });
         const info = await window.picodeBridge.getRuntimeInfo();
         const tabCount = document.querySelectorAll('[data-testid="editor-tab"]').length;
         const hasHello = Boolean(document.querySelector('[data-relpath="hello.ts"]'));
@@ -199,20 +246,61 @@ async function runSmokeVerification(
           hasMonaco,
           hasTitleBar,
           hasStatusBar,
+          hasBottomPanel,
+          hasTerminalXterm,
+          hasProblemsPanel,
         };
       })()
     `);
+
+    win.webContents.focus();
+    for (const ch of "12345+54321\n") {
+      if (ch === "\n") {
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "char", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+      } else {
+        win.webContents.sendInputEvent({ type: "char", keyCode: ch });
+      }
+    }
+
+    const terminalOutputVerified = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          const rows = document.querySelector('[data-testid="terminal-container"] .xterm-rows');
+          const text = rows?.textContent ?? "";
+          if (text.includes("66666")) {
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        return false;
+      })()
+    `);
+
     const diskContent = readFileSync(join(smokeWorkspace, "hello.ts"), "utf8");
     const diskSaved = diskContent.includes("// edited");
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
-      JSON.stringify({ ...smokeResult, focusInfo, diskSaved, menuBarHidden, consoleErrors }),
+      JSON.stringify({
+        ...smokeResult,
+        focusInfo,
+        diskSaved,
+        menuBarHidden,
+        terminalOutputVerified,
+        consoleErrors,
+      }),
     );
     const ok =
       smokeResult.hasMonaco &&
       smokeResult.hasTitleBar &&
       smokeResult.hasStatusBar &&
+      smokeResult.hasBottomPanel &&
+      smokeResult.hasTerminalXterm &&
+      smokeResult.hasProblemsPanel &&
+      terminalOutputVerified &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
       smokeResult.dirtyAfterEdit &&
@@ -224,6 +312,7 @@ async function runSmokeVerification(
       smokeResult.info?.nodePtyReady === true &&
       smokeResult.info?.sqliteReady === true &&
       consoleErrors.length === 0;
+    ptyManager.disposeAll();
     await fsService.dispose();
     try {
       rmSync(smokeWorkspace, { recursive: true, force: true });
@@ -233,6 +322,7 @@ async function runSmokeVerification(
     app.exit(ok ? 0 : 1);
   } catch (error) {
     console.error("ELECTRON_SMOKE_FAILED", error);
+    ptyManager.disposeAll();
     await fsService.dispose();
     try {
       rmSync(smokeWorkspace, { recursive: true, force: true });
@@ -245,7 +335,7 @@ async function runSmokeVerification(
 
 app.whenReady().then(async () => {
   installAcceleratorMenu();
-  registerIpcHandlers(fsService);
+  registerIpcHandlers(fsService, ptyManager);
 
   let smokeWorkspace: string | undefined;
   if (isSmokeMode) {
@@ -264,6 +354,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("before-quit", () => {
+  ptyManager.disposeAll();
   void fsService.dispose();
 });
 

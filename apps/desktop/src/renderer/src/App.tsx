@@ -2,6 +2,7 @@ import type { RuntimeInfo } from "@picode/protocol";
 import { useEffect, useState } from "react";
 import { CodeEditorPane } from "./features/editor/CodeEditorPane";
 import { FileTree } from "./features/explorer/FileTree";
+import { BottomPanel } from "./features/workbench/BottomPanel";
 import { StatusBar } from "./features/workbench/StatusBar";
 import { TitleBar } from "./features/workbench/TitleBar";
 import { t } from "./i18n/en";
@@ -38,9 +39,14 @@ export function App() {
     });
 
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        useWorkspaceStore.getState().toggleExplorer();
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        if (e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          useWorkspaceStore.getState().toggleExplorer();
+        } else if (e.key === "`") {
+          e.preventDefault();
+          useWorkspaceStore.getState().toggleBottomPanel();
+        }
       }
     };
     window.addEventListener("keydown", handleGlobalShortcuts);
@@ -76,7 +82,13 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         {explorerVisible && <FileTree />}
-        <CodeEditorPane />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1">
+            <CodeEditorPane />
+          </div>
+          <BottomPanel />
+        </div>
       </div>
 
       <StatusBar runtimeInfo={runtimeInfo} />

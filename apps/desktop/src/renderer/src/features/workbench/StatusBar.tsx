@@ -12,6 +12,7 @@ export function StatusBar({ runtimeInfo }: StatusBarProps) {
   const activeTabPath = useWorkspaceStore((s) => s.activeTabPath);
   const tabsByPath = useWorkspaceStore((s) => s.tabsByPath);
   const cursorPos = useWorkspaceStore((s) => s.cursorPos);
+  const setBottomPanelTab = useWorkspaceStore((s) => s.setBottomPanelTab);
 
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
   const showEditorMeta = Boolean(activeTab && !activeTab.isBinary && !activeTab.tooLarge);
@@ -25,6 +26,14 @@ export function StatusBar({ runtimeInfo }: StatusBarProps) {
         <span className="text-[var(--pc-text)]">
           {workspace ? workspace.name : t.status.noWorkspace}
         </span>
+
+        <button
+          type="button"
+          onClick={() => setBottomPanelTab("problems")}
+          className="hover:text-[var(--pc-text)]"
+        >
+          0 errors, 0 warnings
+        </button>
 
         {runtimeInfo ? (
           <div className="flex items-center gap-2.5">

@@ -10,6 +10,7 @@ export const enMessages = {
     save: "Save",
     saveAll: "Save All",
     toggleExplorer: "Toggle Explorer",
+    togglePanel: "Toggle Panel",
     openFolderShort: "Open Folder",
   },
   explorer: {
@@ -57,6 +58,18 @@ export const enMessages = {
     probing: "Probing runtime...",
     utf8: "UTF-8",
     noWorkspace: "No Folder",
+  },
+  panel: {
+    terminal: "Terminal",
+    problems: "Problems",
+    clear: "Clear Terminal",
+    restart: "Restart Shell",
+    kill: "Kill Terminal",
+    close: "Close Panel",
+    noProblems: "No problems have been detected in the workspace.",
+    startingShell: "Starting shell...",
+    exitedWithCode: (code: number) =>
+      `Process exited with code ${code}. Click Restart to open a new shell.`,
   },
 } as const;
 
