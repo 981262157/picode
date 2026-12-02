@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   AgentStreamEventSchema,
+  CreateEntryRequestSchema,
+  FsWatchEventSchema,
   isSameNormalizedPath,
+  ListDirResponseSchema,
   normalizePathSlashes,
   PingRequestSchema,
   parseSchema,
   pathToFileUri,
+  ReadFileResponseSchema,
+  RenameEntryRequestSchema,
   RuntimeInfoSchema,
   validateSchema,
 } from "../src/index.js";
@@ -53,6 +58,46 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
       sessionId: "s1",
     });
     expect(badEvent.ok).toBe(false);
+  });
+
+  it("validates workspace and filesystem operation schemas", () => {
+    expect(
+      validateSchema(ListDirResponseSchema, {
+        relPath: "",
+        entries: [{ name: "src", relPath: "src", kind: "directory", ignored: false }],
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateSchema(ReadFileResponseSchema, {
+        relPath: "src/index.ts",
+        content: "export {};\n",
+        size: 11,
+        isBinary: false,
+        tooLarge: false,
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateSchema(CreateEntryRequestSchema, { relPath: "src/new.ts", kind: "file" }).ok,
+    ).toBe(true);
+    expect(validateSchema(CreateEntryRequestSchema, { relPath: "", kind: "file" }).ok).toBe(false);
+
+    expect(
+      validateSchema(RenameEntryRequestSchema, {
+        fromRelPath: "a.ts",
+        toRelPath: "b.ts",
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateSchema(FsWatchEventSchema, {
+        workspaceRoot: "D:/vscode/picode",
+        kind: "add",
+        relPath: "src/foo.ts",
+        parentRelPath: "src",
+      }).ok,
+    ).toBe(true);
   });
 
   it("normalizes Windows paths and file URIs consistently", () => {

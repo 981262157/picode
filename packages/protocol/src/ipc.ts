@@ -1,9 +1,34 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import type {
+  CreateEntryRequest,
+  DeleteEntryRequest,
+  FsWatchEvent,
+  ListDirRequest,
+  ListDirResponse,
+  OpenWorkspaceDialogResult,
+  ReadFileRequest,
+  ReadFileResponse,
+  RenameEntryRequest,
+  SetWorkspaceRootRequest,
+  WorkspaceInfo,
+  WriteFileRequest,
+  WriteFileResponse,
+} from "./workspace.js";
 
 export const IPC_CHANNELS = {
   SYSTEM_PING: "picode:system:ping",
   SYSTEM_RUNTIME_INFO: "picode:system:runtimeInfo",
+  WORKSPACE_OPEN_DIALOG: "picode:workspace:openDialog",
+  WORKSPACE_SET_ROOT: "picode:workspace:setRoot",
+  WORKSPACE_GET_CURRENT: "picode:workspace:getCurrent",
+  FS_LIST_DIR: "picode:fs:listDir",
+  FS_READ_FILE: "picode:fs:readFile",
+  FS_WRITE_FILE: "picode:fs:writeFile",
+  FS_CREATE_ENTRY: "picode:fs:createEntry",
+  FS_RENAME_ENTRY: "picode:fs:renameEntry",
+  FS_DELETE_ENTRY: "picode:fs:deleteEntry",
+  FS_WATCH_EVENT: "picode:fs:watchEvent",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -41,6 +66,16 @@ export type IpcError = Static<typeof IpcErrorSchema>;
 export interface PicodeBridge {
   ping: (req: PingRequest) => Promise<PingResponse>;
   getRuntimeInfo: () => Promise<RuntimeInfo>;
+  openWorkspaceDialog: () => Promise<OpenWorkspaceDialogResult>;
+  setWorkspaceRoot: (req: SetWorkspaceRootRequest) => Promise<WorkspaceInfo>;
+  getCurrentWorkspace: () => Promise<WorkspaceInfo | null>;
+  listDir: (req: ListDirRequest) => Promise<ListDirResponse>;
+  readFile: (req: ReadFileRequest) => Promise<ReadFileResponse>;
+  writeFile: (req: WriteFileRequest) => Promise<WriteFileResponse>;
+  createEntry: (req: CreateEntryRequest) => Promise<void>;
+  renameEntry: (req: RenameEntryRequest) => Promise<void>;
+  deleteEntry: (req: DeleteEntryRequest) => Promise<void>;
+  onFsWatchEvent: (listener: (event: FsWatchEvent) => void) => () => void;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */
