@@ -79,8 +79,19 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
     ).toBe(true);
 
     expect(
-      validateSchema(AgentPromptRequestSchema, { text: "Explain this repo", mode: "steer" }).ok,
+      validateSchema(AgentPromptRequestSchema, {
+        text: "Explain this screenshot",
+        mode: "prompt",
+        images: [{ name: "err.png", mimeType: "image/png", data: "AAAA" }],
+        attachments: [{ name: "run.log", content: "TypeError: x" }],
+      }).ok,
     ).toBe(true);
+    expect(
+      validateSchema(AgentPromptRequestSchema, {
+        text: "bad mime",
+        images: [{ mimeType: "application/pdf", data: "AAAA" }],
+      }).ok,
+    ).toBe(false);
     expect(validateSchema(AgentPromptRequestSchema, { text: "" }).ok).toBe(false);
 
     expect(
@@ -88,7 +99,12 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         sessionId: "sess-1",
         cwd: "D:/vscode/picode",
         isStreaming: false,
-        activeModel: { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+        activeModel: {
+          provider: "openai",
+          id: "gpt-4.1-mini",
+          name: "GPT-4.1 mini",
+          supportsImageInput: true,
+        },
         thinkingLevel: "medium",
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],

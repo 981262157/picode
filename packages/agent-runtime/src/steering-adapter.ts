@@ -1,31 +1,87 @@
+import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { AgentPromptMode, AgentPromptResponse } from "@picode/protocol";
+import type {
+  AgentImageAttachment,
+  AgentPromptMode,
+  AgentPromptResponse,
+  AgentTextAttachment,
+} from "@picode/protocol";
 
 export interface DispatchPromptOptions {
   session: AgentSession;
   modelRuntime: ModelRuntime;
   text: string;
   mode?: AgentPromptMode;
+  images?: AgentImageAttachment[];
+  attachments?: AgentTextAttachment[];
   onBackgroundError: (sessionId: string, error: unknown) => void;
+}
+
+function sanitizeAttachmentAttr(name: string): string {
+  return name.replace(/["<>]/g, "_").trim() || "file.txt";
+}
+
+function formatTextWithAttachments(
+  promptText: string,
+  attachments?: AgentTextAttachment[],
+): string {
+  if (!attachments || attachments.length === 0) {
+    return promptText;
+  }
+
+  const formattedFiles = attachments
+    .map(
+      (file) =>
+        `<attached_file name="${sanitizeAttachmentAttr(file.name)}">\n${file.content}\n</attached_file>`,
+    )
+    .join("\n\n");
+
+  return `${formattedFiles}\n\n${promptText}`;
+}
+
+function toPiImages(images?: AgentImageAttachment[]): ImageContent[] {
+  if (!images || images.length === 0) return [];
+  return images.map((img) => ({
+    type: "image" as const,
+    data: img.data,
+    mimeType: img.mimeType,
+  }));
 }
 
 /**
  * Thin wrapper around Pi SDK's native `prompt()`, `steer()`, `followUp()`, and `abort()`
- * so the desktop UI never re-implements its own turn scheduler.
+ * supporting multimodal `ImageContent[]` and external text file context blocks.
  */
 export async function dispatchSessionInput(
   options: DispatchPromptOptions,
 ): Promise<{ response: AgentPromptResponse; runPromise?: Promise<void> }> {
   const trimmed = options.text.trim();
-  if (!trimmed) {
+  const hasImages = Boolean(options.images && options.images.length > 0);
+  const hasAttachments = Boolean(options.attachments && options.attachments.length > 0);
+
+  if (!trimmed && !hasImages && !hasAttachments) {
     throw new Error("Prompt text must not be empty");
   }
 
   const { session, modelRuntime, mode = "prompt", onBackgroundError } = options;
+  const fullText = formatTextWithAttachments(
+    trimmed || "Please analyze the attached content.",
+    options.attachments,
+  );
+  const piImages = toPiImages(options.images);
+
+  if (hasImages && session.model && !session.model.input?.includes("image")) {
+    throw new Error(
+      `Model "${session.model.provider}/${session.model.id}" does not support image inputs. Switch to a vision-capable model in Settings.`,
+    );
+  }
 
   if (session.isStreaming) {
     if (mode === "followUp") {
-      const disposition = await session.followUp(trimmed);
+      const disposition = await session.followUp(
+        fullText,
+        piImages.length > 0 ? piImages : undefined,
+      );
       return {
         response: {
           sessionId: session.sessionId,
@@ -34,7 +90,7 @@ export async function dispatchSessionInput(
       };
     }
 
-    const disposition = await session.steer(trimmed);
+    const disposition = await session.steer(fullText, piImages.length > 0 ? piImages : undefined);
     return {
       response: {
         sessionId: session.sessionId,
@@ -55,9 +111,11 @@ export async function dispatchSessionInput(
     );
   }
 
-  const runPromise = session.prompt(trimmed).catch((err: unknown) => {
-    onBackgroundError(session.sessionId, err);
-  });
+  const runPromise = session
+    .prompt(fullText, piImages.length > 0 ? { images: piImages } : undefined)
+    .catch((err: unknown) => {
+      onBackgroundError(session.sessionId, err);
+    });
 
   return {
     response: {

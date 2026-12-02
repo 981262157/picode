@@ -9,7 +9,12 @@ describe("useChatStore (Slice 1.5)", () => {
         sessionId: "sess-1",
         cwd: "D:/mock-ws",
         isStreaming: false,
-        activeModel: { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+        activeModel: {
+          provider: "openai",
+          id: "gpt-4.1-mini",
+          name: "GPT-4.1 mini",
+          supportsImageInput: true,
+        },
         thinkingLevel: "medium" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
@@ -24,7 +29,12 @@ describe("useChatStore (Slice 1.5)", () => {
         sessionId: "sess-2",
         cwd: "D:/mock-ws",
         isStreaming: false,
-        activeModel: { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
+        activeModel: {
+          provider: "openai",
+          id: "gpt-4.1-mini",
+          name: "GPT-4.1 mini",
+          supportsImageInput: true,
+        },
         thinkingLevel: "medium" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
@@ -104,5 +114,21 @@ describe("useChatStore (Slice 1.5)", () => {
     await useChatStore.getState().newSession();
     expect(useChatStore.getState().messages).toEqual([]);
     expect(useChatStore.getState().agentState?.sessionId).toBe("sess-2");
+
+    await useChatStore.getState().sendPrompt("", "prompt", {
+      images: [{ name: "shot.png", mimeType: "image/png", data: "AAAA" }],
+      attachments: [{ name: "err.log", content: "boom" }],
+      fallbackText: "Inspect screenshot",
+    });
+    const sentUser = useChatStore.getState().messages[0];
+    expect(sentUser?.text).toBe("Inspect screenshot");
+    expect(sentUser?.images).toHaveLength(1);
+    expect(sentUser?.attachments).toHaveLength(1);
+    expect(window.picodeBridge.sendAgentPrompt).toHaveBeenLastCalledWith({
+      text: "Inspect screenshot",
+      mode: "prompt",
+      images: [{ name: "shot.png", mimeType: "image/png", data: "AAAA" }],
+      attachments: [{ name: "err.log", content: "boom" }],
+    });
   });
 });

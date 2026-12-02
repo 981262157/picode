@@ -374,6 +374,7 @@ export class PiSessionHost {
             provider: model.provider,
             id: model.id,
             name: model.name || model.id,
+            supportsImageInput: Boolean(model.input?.includes("image")),
           }
         : null,
       thinkingLevel: clampThinking(session.thinkingLevel),
@@ -430,6 +431,8 @@ export class PiSessionHost {
       modelRuntime: this.settingsService.getModelRuntime(),
       text: req.text,
       mode: req.mode,
+      images: req.images,
+      attachments: req.attachments,
       onBackgroundError: (sessionId, err) => {
         this.flushPendingDeltas();
         this.emitEvent({

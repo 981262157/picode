@@ -351,7 +351,8 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 - 实现 `fs-service.ts`（工作区打开、文件树、保存与文件变更监听）与 `pty-manager.ts`（底部 `xterm.js` 真终端）。
 - 实现基础 **Settings & Credentials Center**（接入 `ModelRuntime` + `SettingsManager`，能配置 API Key、测试连通性并选择默认模型）。
 - 实现 `agent-runtime` 基础会话宿主（`createAgentSessionRuntime` + `steering-adapter.ts`），连接右侧 Chat 面板完成流式对话、工具调用卡片及读写文件/终端闭环。
-- **验收标准**：可在 Pi-Code 独立窗口中配置好 Key，打开任意本地项目，边写代码/用终端，边让 AI 助手分析与改文件。
+- **Slice 1.6 补充**：支持在 Chat 输入框上传、剪贴板粘贴（`Ctrl+V` 截图）与拖拽图片（对接 Pi `ImageContent[]` 与模型 `supportsImageInput` 校验）及外部文本/日志文件附件（工作区内代码 `@file` 按预算注入仍在 Phase 3 落地）。
+- **验收标准**：可在 Pi-Code 独立窗口中配置好 Key，打开任意本地项目，边写代码/用终端，边让 AI 助手分析与改文件（含截图和日志提问）。
 
 ### Phase 2：代码检查闭环与 Diff 审查流（5~7 天）
 - 搭建 `packages/lsp-manager`：先落地项目级检查器（`tsc --noEmit` / `eslint`）+ Monaco `setModelMarkers` 报错标红与底部 Problems 面板；随后接通 `typescript-language-server` 实现 `definition` / `hover` / `completion`。

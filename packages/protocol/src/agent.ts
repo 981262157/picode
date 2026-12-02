@@ -8,9 +8,33 @@ export const AgentPromptModeSchema = Type.Union([
 ]);
 export type AgentPromptMode = Static<typeof AgentPromptModeSchema>;
 
+export const AllowedImageMimeTypeSchema = Type.Union([
+  Type.Literal("image/png"),
+  Type.Literal("image/jpeg"),
+  Type.Literal("image/webp"),
+  Type.Literal("image/gif"),
+]);
+export type AllowedImageMimeType = Static<typeof AllowedImageMimeTypeSchema>;
+
+export const AgentImageAttachmentSchema = Type.Object({
+  name: Type.Optional(Type.String({ maxLength: 260 })),
+  mimeType: AllowedImageMimeTypeSchema,
+  data: Type.String({ minLength: 1, maxLength: 8_000_000 }),
+});
+export type AgentImageAttachment = Static<typeof AgentImageAttachmentSchema>;
+
+export const AgentTextAttachmentSchema = Type.Object({
+  name: Type.String({ minLength: 1, maxLength: 260 }),
+  content: Type.String({ maxLength: 262_144 }),
+  mimeType: Type.Optional(Type.String({ maxLength: 120 })),
+});
+export type AgentTextAttachment = Static<typeof AgentTextAttachmentSchema>;
+
 export const AgentPromptRequestSchema = Type.Object({
   text: Type.String({ minLength: 1 }),
   mode: Type.Optional(AgentPromptModeSchema),
+  images: Type.Optional(Type.Array(AgentImageAttachmentSchema, { maxItems: 5 })),
+  attachments: Type.Optional(Type.Array(AgentTextAttachmentSchema, { maxItems: 5 })),
 });
 export type AgentPromptRequest = Static<typeof AgentPromptRequestSchema>;
 
@@ -31,6 +55,7 @@ export const AgentActiveModelSchema = Type.Object({
   provider: Type.String(),
   id: Type.String(),
   name: Type.String(),
+  supportsImageInput: Type.Boolean(),
 });
 export type AgentActiveModel = Static<typeof AgentActiveModelSchema>;
 

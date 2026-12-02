@@ -118,12 +118,20 @@ async function runSmokeVerification(
   runtimeBridge: DesktopRuntimeBridge,
 ): Promise<void> {
   let mockServer: ReturnType<typeof createServer> | undefined;
+  let capturedSmokeImageInRequest = false;
+  let capturedSmokeLogInRequest = false;
   try {
     mockServer = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(Buffer.from(c)));
       req.on("end", () => {
         const body = Buffer.concat(chunks).toString("utf8");
+        if (body.includes("image_url")) {
+          capturedSmokeImageInRequest = true;
+        }
+        if (body.includes("SMOKE_LOG_MARKER_789")) {
+          capturedSmokeLogInRequest = true;
+        }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
         if (body.includes("call_smoke_read")) {
@@ -449,7 +457,7 @@ async function runSmokeVerification(
       })()
     `);
 
-    // Verify AI Chat Panel streaming, tool execution card, and new chat reset (Slice 1.5)
+    // Verify AI Chat Panel streaming, multimodal image + log upload, tool card, and new chat reset (Slice 1.5 + 1.6)
     const chatSmoke = await win.webContents.executeJavaScript(`
       (async () => {
         const deadline = Date.now() + 8000;
@@ -457,6 +465,30 @@ async function runSmokeVerification(
           await new Promise((r) => setTimeout(r, 50));
         }
         const hasAiPanel = Boolean(document.querySelector('[data-testid="ai-panel"]'));
+
+        const fileInput = document.querySelector('[data-testid="chat-file-input"]');
+        if (fileInput instanceof HTMLInputElement) {
+          const pngBytes = Uint8Array.from(
+            atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="),
+            (ch) => ch.charCodeAt(0),
+          );
+          const dt = new DataTransfer();
+          dt.items.add(new File([pngBytes], "screen.png", { type: "image/png" }));
+          dt.items.add(new File(["SMOKE_LOG_MARKER_789"], "smoke.log", { type: "text/plain" }));
+          fileInput.files = dt.files;
+          fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+
+        while (
+          (!document.querySelector('[data-testid="staged-image-item"]') ||
+            !document.querySelector('[data-testid="staged-text-item"]')) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const stagedAttachmentsShown =
+          Boolean(document.querySelector('[data-testid="staged-image-item"]')) &&
+          Boolean(document.querySelector('[data-testid="staged-text-item"]'));
 
         const inputEl = document.querySelector('[data-testid="chat-input"]');
         if (inputEl instanceof HTMLTextAreaElement) {
@@ -475,6 +507,9 @@ async function runSmokeVerification(
           await new Promise((r) => setTimeout(r, 60));
         }
 
+        const sentAttachmentsRendered =
+          Boolean(document.querySelector('[data-testid="sent-image-thumb"]')) &&
+          Boolean(document.querySelector('[data-testid="sent-text-chip"]'));
         const toolCardDone = Boolean(
           document.querySelector('[data-testid="tool-call-card"][data-toolname="read"][data-status="done"]'),
         );
@@ -492,7 +527,15 @@ async function runSmokeVerification(
         }
         const newChatCleared = document.querySelectorAll('[data-testid="chat-user-msg"]').length === 0;
 
-        return { hasAiPanel, toolCardDone, replyVerified, assistantText, newChatCleared };
+        return {
+          hasAiPanel,
+          stagedAttachmentsShown,
+          sentAttachmentsRendered,
+          toolCardDone,
+          replyVerified,
+          assistantText,
+          newChatCleared,
+        };
       })()
     `);
 
@@ -514,7 +557,11 @@ async function runSmokeVerification(
         ...smokeResult,
         onboardingVerified,
         settingsSmoke,
-        chatSmoke,
+        chatSmoke: {
+          ...chatSmoke,
+          capturedSmokeImageInRequest,
+          capturedSmokeLogInRequest,
+        },
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -540,6 +587,10 @@ async function runSmokeVerification(
       settingsSmoke.switchedToLight &&
       settingsSmoke.switchedToZh &&
       chatSmoke.hasAiPanel &&
+      chatSmoke.stagedAttachmentsShown &&
+      chatSmoke.sentAttachmentsRendered &&
+      capturedSmokeImageInRequest &&
+      capturedSmokeLogInRequest &&
       chatSmoke.toolCardDone &&
       chatSmoke.replyVerified &&
       chatSmoke.newChatCleared &&

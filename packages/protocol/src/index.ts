@@ -1,6 +1,8 @@
 export {
   type AgentActiveModel,
   AgentActiveModelSchema,
+  type AgentImageAttachment,
+  AgentImageAttachmentSchema,
   type AgentPromptDisposition,
   AgentPromptDispositionSchema,
   type AgentPromptMode,
@@ -11,6 +13,10 @@ export {
   AgentPromptResponseSchema,
   type AgentStateSnapshot,
   AgentStateSnapshotSchema,
+  type AgentTextAttachment,
+  AgentTextAttachmentSchema,
+  type AllowedImageMimeType,
+  AllowedImageMimeTypeSchema,
 } from "./agent.js";
 export { type AgentStreamEvent, AgentStreamEventSchema } from "./events.js";
 export {

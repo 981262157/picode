@@ -255,4 +255,88 @@ describe("Slice 1.5 PiSessionHost & steering adapter", () => {
       await server.close();
     }
   });
+
+  it("forwards image and text attachments cleanly and blocks images on text-only models", async () => {
+    const agentDir = makeTempDir("picode-agent-vision-");
+    const ws = makeTempDir("picode-agent-ws3-");
+
+    let capturedBody = "";
+    const server = await startMockSseServer((_req, res, body) => {
+      capturedBody = body;
+      writeSseChunks(res, [
+        {
+          id: "c-vision",
+          object: "chat.completion.chunk",
+          choices: [
+            {
+              index: 0,
+              delta: { role: "assistant", content: "Saw image and log." },
+              finish_reason: "stop",
+            },
+          ],
+        },
+      ]);
+    });
+
+    const settingsService = await SettingsCenterService.create({ agentDir, cwd: ws });
+    await settingsService.saveProviderConfig({
+      providerId: "mock-vision",
+      providerName: "Mock Vision",
+      baseUrl: server.baseUrl,
+      api: "openai-completions",
+      apiKey: "sk-mock-vision-1234",
+      customModels: [
+        { id: "vision-1", name: "Vision 1", reasoning: false, supportsImageInput: true },
+        { id: "text-only-1", name: "Text Only 1", reasoning: false, supportsImageInput: false },
+      ],
+    });
+    await settingsService.updateSettings({
+      defaultProvider: "mock-vision",
+      defaultModel: "vision-1",
+    });
+
+    const events: AgentStreamEvent[] = [];
+    const host = await PiSessionHost.create({
+      settingsService,
+      agentDir,
+      cwd: ws,
+      onEvent: (ev) => events.push(ev),
+    });
+
+    const valid1x1PngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    try {
+      expect(host.getStateSnapshot().activeModel?.supportsImageInput).toBe(true);
+
+      await host.sendPrompt({
+        text: "Analyze screenshot and log",
+        images: [{ name: "snap.png", mimeType: "image/png", data: valid1x1PngBase64 }],
+        attachments: [{ name: "error.log", content: "FATAL: port already in use" }],
+      });
+      await waitForEvent(events, (e) => e.type === "run_end");
+
+      expect(capturedBody).toContain("image_url");
+      expect(capturedBody).toContain(`data:image/png;base64,${valid1x1PngBase64}`);
+      expect(capturedBody).toContain('<attached_file name=\\"error.log\\">');
+      expect(capturedBody).toContain("FATAL: port already in use");
+
+      await settingsService.updateSettings({
+        defaultProvider: "mock-vision",
+        defaultModel: "text-only-1",
+      });
+      await host.syncFromSettings();
+      expect(host.getStateSnapshot().activeModel?.supportsImageInput).toBe(false);
+
+      await expect(
+        host.sendPrompt({
+          text: "Should fail with image",
+          images: [{ name: "snap.png", mimeType: "image/png", data: valid1x1PngBase64 }],
+        }),
+      ).rejects.toThrow("does not support image inputs");
+    } finally {
+      await host.dispose();
+      await server.close();
+    }
+  });
 });

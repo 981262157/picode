@@ -176,5 +176,14 @@ export const zhCnMessages: AppMessages = {
     blockedReasonLabel: "拦截原因",
     copyCode: "复制",
     copiedCode: "已复制",
+    attachFiles: "上传图片或文本文件",
+    dropHint: "松开即可添加图片或文本附件",
+    visionUnsupportedWarning: "当前模型不支持图片输入，请切换视觉模型或移除已选图片。",
+    defaultAttachedPrompt: "请查看我附带的图片或文件内容。",
+    removeAttachment: "移除附件",
+    tooManyAttachments: (max: number) => `每类附件最多允许同时添加 ${max} 个。`,
+    fileTooLarge: (name: string) => `文件「${name}」超出大小限制。`,
+    unsupportedFileType: (name: string) =>
+      `不支持文件「${name}」（仅支持常见图片或 UTF-8 文本文件）。`,
   },
 };

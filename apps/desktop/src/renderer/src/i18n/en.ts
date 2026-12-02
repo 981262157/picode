@@ -177,6 +177,16 @@ export const enMessages = {
     blockedReasonLabel: "Blocked",
     copyCode: "Copy",
     copiedCode: "Copied",
+    attachFiles: "Attach images or text files",
+    dropHint: "Drop images or text files to attach",
+    visionUnsupportedWarning:
+      "Active model does not support images. Switch to a vision model or remove attached images.",
+    defaultAttachedPrompt: "Please inspect the attached content.",
+    removeAttachment: "Remove attachment",
+    tooManyAttachments: (max: number) => `At most ${max} attachments per type are allowed.`,
+    fileTooLarge: (name: string) => `File "${name}" exceeds size limit.`,
+    unsupportedFileType: (name: string) =>
+      `File "${name}" is not a supported image or UTF-8 text file.`,
   },
 } as const;
 

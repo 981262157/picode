@@ -1,19 +1,39 @@
 import {
+  AlertTriangle,
   Bot,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
+  FileText,
   ListPlus,
+  Paperclip,
   Plus,
   Send,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useI18n } from "../../i18n";
 import { type ChatMessage, useChatStore } from "../../stores/chat-store";
 import { useSettingsStore } from "../../stores/settings-store";
+import {
+  AttachmentParseError,
+  CHAT_FILE_ACCEPT,
+  MAX_IMAGE_ATTACHMENTS,
+  MAX_TEXT_ATTACHMENTS,
+  parseBrowserFileAttachment,
+  type StagedImageItem,
+  type StagedTextItem,
+} from "./attachment-utils";
 import { MarkdownView } from "./MarkdownView";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -78,7 +98,13 @@ function AssistantMessageBlock({ message }: { message: ChatMessage }) {
 export function AiChatPanel() {
   const t = useI18n();
   const [draft, setDraft] = useState("");
+  const [stagedImages, setStagedImages] = useState<StagedImageItem[]>([]);
+  const [stagedTexts, setStagedTexts] = useState<StagedTextItem[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const messages = useChatStore((s) => s.messages);
   const isStreaming = useChatStore((s) => s.isStreaming);
@@ -107,6 +133,84 @@ export function AiChatPanel() {
     el.scrollTop = el.scrollHeight;
   }, [scrollTrigger]);
 
+  const stageFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setAttachmentError(null);
+
+    let imgCount = stagedImages.length;
+    let txtCount = stagedTexts.length;
+    const addedImages: StagedImageItem[] = [];
+    const addedTexts: StagedTextItem[] = [];
+
+    for (const file of files) {
+      try {
+        const parsed = await parseBrowserFileAttachment(file);
+        if (parsed.kind === "image") {
+          if (imgCount >= MAX_IMAGE_ATTACHMENTS) {
+            setAttachmentError(t.chat.tooManyAttachments(MAX_IMAGE_ATTACHMENTS));
+            continue;
+          }
+          imgCount++;
+          addedImages.push(parsed.item);
+        } else {
+          if (txtCount >= MAX_TEXT_ATTACHMENTS) {
+            setAttachmentError(t.chat.tooManyAttachments(MAX_TEXT_ATTACHMENTS));
+            continue;
+          }
+          txtCount++;
+          addedTexts.push(parsed.item);
+        }
+      } catch (err) {
+        if (err instanceof AttachmentParseError) {
+          setAttachmentError(
+            err.reason === "too_large"
+              ? t.chat.fileTooLarge(err.fileName)
+              : t.chat.unsupportedFileType(err.fileName),
+          );
+        } else {
+          setAttachmentError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    if (addedImages.length > 0) {
+      setStagedImages((prev) => [...prev, ...addedImages]);
+    }
+    if (addedTexts.length > 0) {
+      setStagedTexts((prev) => [...prev, ...addedTexts]);
+    }
+  };
+
+  const hasContentToSend =
+    draft.trim().length > 0 || stagedImages.length > 0 || stagedTexts.length > 0;
+  const showVisionWarning =
+    stagedImages.length > 0 &&
+    Boolean(agentState?.activeModel && !agentState.activeModel.supportsImageInput);
+
+  const dispatchMessage = (mode: "prompt" | "steer" | "followUp") => {
+    if (!hasContentToSend) return;
+    const textToSend = draft;
+    const imagesToSend = stagedImages.map(({ name, mimeType, data }) => ({
+      name,
+      mimeType,
+      data,
+    }));
+    const textsToSend = stagedTexts.map(({ name, content, mimeType }) => ({
+      name,
+      content,
+      mimeType,
+    }));
+    setDraft("");
+    setStagedImages([]);
+    setStagedTexts([]);
+    setAttachmentError(null);
+    void sendPrompt(textToSend, mode, {
+      images: imagesToSend,
+      attachments: textsToSend,
+      fallbackText: t.chat.defaultAttachedPrompt,
+    });
+  };
+
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -128,19 +232,48 @@ export function AiChatPanel() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    const text = draft;
-    setDraft("");
-    void sendPrompt(text, isStreaming ? "steer" : "prompt");
+    dispatchMessage(isStreaming ? "steer" : "prompt");
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (!draft.trim()) return;
-      const text = draft;
-      setDraft("");
-      void sendPrompt(text, isStreaming ? "steer" : "prompt");
+      dispatchMessage(isStreaming ? "steer" : "prompt");
+    }
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedFiles: File[] = [];
+    for (const item of Array.from(e.clipboardData.items)) {
+      if (item.kind === "file") {
+        const f = item.getAsFile();
+        if (f) pastedFiles.push(f);
+      }
+    }
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      void stageFiles(pastedFiles);
+    }
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLElement>) => {
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      setIsDraggingOver(true);
+    }
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsDraggingOver(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    if (e.dataTransfer.files.length > 0) {
+      void stageFiles(Array.from(e.dataTransfer.files));
     }
   };
 
@@ -154,7 +287,12 @@ export function AiChatPanel() {
     <aside
       data-testid="ai-panel"
       style={{ width: `${panelWidth}px` }}
-      className="relative flex h-full shrink-0 border-l border-[var(--pc-border)] bg-[var(--pc-bg-sidebar)]"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`relative flex h-full shrink-0 border-l bg-[var(--pc-bg-sidebar)] ${
+        isDraggingOver ? "border-[var(--pc-accent)]" : "border-[var(--pc-border)]"
+      }`}
     >
       <hr
         aria-orientation="vertical"
@@ -164,6 +302,14 @@ export function AiChatPanel() {
         onMouseDown={startResize}
         className="m-0 h-full w-1 shrink-0 cursor-ew-resize border-0 bg-transparent transition-colors hover:bg-[var(--pc-accent)]"
       />
+
+      {isDraggingOver && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/35">
+          <div className="rounded-[6px] border border-[var(--pc-accent)] bg-[var(--pc-bg-editor)] px-4 py-2 text-xs font-medium text-[var(--pc-text-bright)] shadow-lg">
+            {t.chat.dropHint}
+          </div>
+        </div>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-[35px] shrink-0 items-center justify-between border-b border-[var(--pc-border)] px-3 select-none">
@@ -203,12 +349,15 @@ export function AiChatPanel() {
           </div>
         </div>
 
-        {errorMessage && (
+        {(errorMessage || attachmentError) && (
           <div className="flex items-center justify-between border-b border-[var(--pc-danger-border)] bg-[var(--pc-danger-bg)] px-3 py-1.5 text-[11px] text-[var(--pc-danger-text)]">
-            <span className="truncate">{errorMessage}</span>
+            <span className="truncate">{attachmentError ?? errorMessage}</span>
             <button
               type="button"
-              onClick={clearError}
+              onClick={() => {
+                clearError();
+                setAttachmentError(null);
+              }}
               className="ml-2 shrink-0 rounded px-1 py-0.5 hover:bg-[var(--pc-bg-hover)]"
             >
               {t.app.dismiss}
@@ -249,11 +398,38 @@ export function AiChatPanel() {
             messages.map((msg) =>
               msg.role === "user" ? (
                 <div key={msg.id} data-testid="chat-user-msg" className="flex justify-end">
-                  <div className="max-w-[90%] rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-active)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--pc-text-bright)]">
+                  <div className="max-w-[90%] space-y-1.5 rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-active)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--pc-text-bright)]">
                     {msg.mode && msg.mode !== "prompt" && (
-                      <span className="mb-1 inline-block rounded bg-[var(--pc-bg-surface)] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[var(--pc-accent)]">
+                      <span className="inline-block rounded bg-[var(--pc-bg-surface)] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[var(--pc-accent)]">
                         {msg.mode}
                       </span>
+                    )}
+                    {msg.images && msg.images.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.images.map((img) => (
+                          <img
+                            key={`sent-img-${img.name ?? "img"}-${img.data.slice(0, 16)}`}
+                            data-testid="sent-image-thumb"
+                            src={`data:${img.mimeType};base64,${img.data}`}
+                            alt={img.name || "attachment"}
+                            className="h-14 w-14 rounded border border-[var(--pc-border-strong)] object-cover"
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {msg.attachments.map((att) => (
+                          <span
+                            key={`sent-txt-${att.name}`}
+                            data-testid="sent-text-chip"
+                            className="inline-flex items-center gap-1 rounded bg-[var(--pc-bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--pc-text)]"
+                          >
+                            <FileText className="h-3 w-3 shrink-0" />
+                            <span>{att.name}</span>
+                          </span>
+                        ))}
+                      </div>
                     )}
                     <div>{msg.text}</div>
                   </div>
@@ -281,6 +457,83 @@ export function AiChatPanel() {
         )}
 
         <form onSubmit={handleSubmit} className="shrink-0 border-t border-[var(--pc-border)] p-2.5">
+          {showVisionWarning && (
+            <div
+              data-testid="vision-warning"
+              className="mb-1.5 flex items-center gap-1.5 rounded-[4px] border border-[var(--pc-warn-border)] bg-[var(--pc-warn-bg)] px-2 py-1 text-[11px] text-[var(--pc-warn-text)]"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.chat.visionUnsupportedWarning}</span>
+            </div>
+          )}
+
+          {(stagedImages.length > 0 || stagedTexts.length > 0) && (
+            <div
+              data-testid="chat-staged-attachments"
+              className="mb-1.5 flex flex-wrap gap-1.5 rounded-[4px] border border-[var(--pc-border)] bg-[var(--pc-bg-surface)] p-1.5"
+            >
+              {stagedImages.map((img) => (
+                <div
+                  key={img.id}
+                  data-testid="staged-image-item"
+                  className="group relative h-12 w-12 overflow-hidden rounded border border-[var(--pc-border-strong)]"
+                >
+                  <img
+                    src={`data:${img.mimeType};base64,${img.data}`}
+                    alt={img.name || "staged"}
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    data-testid="remove-staged-image"
+                    title={t.chat.removeAttachment}
+                    onClick={() =>
+                      setStagedImages((prev) => prev.filter((item) => item.id !== img.id))
+                    }
+                    className="absolute top-0.5 right-0.5 rounded bg-black/75 p-0.5 text-white hover:bg-black"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ))}
+              {stagedTexts.map((txt) => (
+                <div
+                  key={txt.id}
+                  data-testid="staged-text-item"
+                  className="flex items-center gap-1 rounded border border-[var(--pc-border-strong)] bg-[var(--pc-bg-editor)] px-2 py-1 text-[11px] text-[var(--pc-text)]"
+                >
+                  <FileText className="h-3 w-3 shrink-0 text-[var(--pc-accent)]" />
+                  <span className="max-w-[120px] truncate font-mono">{txt.name}</span>
+                  <button
+                    type="button"
+                    data-testid="remove-staged-text"
+                    title={t.chat.removeAttachment}
+                    onClick={() =>
+                      setStagedTexts((prev) => prev.filter((item) => item.id !== txt.id))
+                    }
+                    className="ml-0.5 rounded p-0.5 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={CHAT_FILE_ACCEPT}
+            data-testid="chat-file-input"
+            className="hidden"
+            onChange={(e) => {
+              const selected = e.target.files ? Array.from(e.target.files) : [];
+              e.target.value = "";
+              void stageFiles(selected);
+            }}
+          />
+
           <div className="rounded-[5px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-2 focus-within:border-[var(--pc-accent)]">
             <textarea
               data-testid="chat-input"
@@ -288,62 +541,67 @@ export function AiChatPanel() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
               placeholder={isStreaming ? t.chat.streamingPlaceholder : t.chat.inputPlaceholder}
               className="w-full resize-none bg-transparent text-xs text-[var(--pc-text-bright)] outline-none placeholder:text-[var(--pc-text-muted)]"
             />
 
-            <div className="mt-1.5 flex items-center justify-end gap-1.5">
-              {isStreaming ? (
-                <>
+            <div className="mt-1.5 flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                data-testid="chat-attach-btn"
+                title={t.chat.attachFiles}
+                onClick={() => fileInputRef.current?.click()}
+                className="rounded-[3px] p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+              </button>
+
+              <div className="flex items-center gap-1.5">
+                {isStreaming ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="chat-steer-btn"
+                      disabled={!hasContentToSend}
+                      onClick={() => dispatchMessage("steer")}
+                      className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
+                    >
+                      <CornerDownRight className="h-3 w-3" />
+                      <span>{t.chat.steer}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="chat-followup-btn"
+                      disabled={!hasContentToSend}
+                      onClick={() => dispatchMessage("followUp")}
+                      className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
+                    >
+                      <ListPlus className="h-3 w-3" />
+                      <span>{t.chat.followUp}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="chat-abort-btn"
+                      onClick={() => void abortRun()}
+                      className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-danger-btn)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-danger-btn-hover)]"
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                      <span>{t.chat.stop}</span>
+                    </button>
+                  </>
+                ) : (
                   <button
-                    type="button"
-                    data-testid="chat-steer-btn"
-                    disabled={!draft.trim()}
-                    onClick={() => {
-                      const text = draft;
-                      setDraft("");
-                      void sendPrompt(text, "steer");
-                    }}
-                    className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
+                    type="submit"
+                    data-testid="chat-send-btn"
+                    disabled={!hasContentToSend}
+                    className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-accent-hover)] disabled:opacity-40"
                   >
-                    <CornerDownRight className="h-3 w-3" />
-                    <span>{t.chat.steer}</span>
+                    <Send className="h-3 w-3" />
+                    <span>{t.chat.send}</span>
                   </button>
-                  <button
-                    type="button"
-                    data-testid="chat-followup-btn"
-                    disabled={!draft.trim()}
-                    onClick={() => {
-                      const text = draft;
-                      setDraft("");
-                      void sendPrompt(text, "followUp");
-                    }}
-                    className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
-                  >
-                    <ListPlus className="h-3 w-3" />
-                    <span>{t.chat.followUp}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="chat-abort-btn"
-                    onClick={() => void abortRun()}
-                    className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-danger-btn)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-danger-btn-hover)]"
-                  >
-                    <Square className="h-3 w-3 fill-current" />
-                    <span>{t.chat.stop}</span>
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="submit"
-                  data-testid="chat-send-btn"
-                  disabled={!draft.trim()}
-                  className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-accent-hover)] disabled:opacity-40"
-                >
-                  <Send className="h-3 w-3" />
-                  <span>{t.chat.send}</span>
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </form>

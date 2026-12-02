@@ -106,6 +106,9 @@ flowchart TD
 - **Slice 1.5：Agent Runtime Chat 闭环接入**
   - **范围**：`packages/agent-runtime`（`session-host.ts` 封装 `createAgentSessionRuntime`、`steering-adapter.ts` 封装 `steer()`/`followUp()`）+ 右侧 Chat 面板（流式 Markdown、代码块、工具执行折叠卡片、Abort 停止按钮）。
   - **验收**：在右侧对当前打开项目提问、让 AI 读取文件并执行安全命令，能流式看到回复与工具卡片，生成中途可打断或纠偏。
+- **Slice 1.6：对话多模态图片与外部文本附件**
+  - **范围**：`protocol`（扩展 `AgentPromptRequest` 支持 `images` / `attachments` 与模型 `supportsImageInput` 标记）+ `steering-adapter.ts`/`session-host.ts`（对接 `AgentSession` 原生 `prompt(text, { images })` / `steer` / `followUp`、MIME 与体积校验、文本文件安全封装、非视觉模型拦截提示）+ `AiChatPanel`（上传按钮、剪贴板 `Ctrl+V` 截图粘贴、拖拽放入、暂存缩略图与历史消息附件展示；工作区内代码 `@file` 上下文打包仍归属 Slice 3.2）。
+  - **验收**：可在输入框选图、粘贴截图或拖入 `.log`/`.txt`/代码片段，发送前可预览与移除；发送后主进程将其安全映射为 Pi `ImageContent[]` 与结构化文本附件，纯文本模型带图发送会明确拒绝或提示。
 
 ---
 

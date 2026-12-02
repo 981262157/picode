@@ -72,6 +72,7 @@ export const CustomProviderModelInputSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   name: Type.Optional(Type.String()),
   reasoning: Type.Optional(Type.Boolean()),
+  supportsImageInput: Type.Optional(Type.Boolean()),
   contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
   maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
 });

@@ -1,4 +1,10 @@
-import type { AgentPromptMode, AgentStateSnapshot, AgentStreamEvent } from "@picode/protocol";
+import type {
+  AgentImageAttachment,
+  AgentPromptMode,
+  AgentStateSnapshot,
+  AgentStreamEvent,
+  AgentTextAttachment,
+} from "@picode/protocol";
 import { create } from "zustand";
 
 export interface ChatToolCall {
@@ -17,9 +23,17 @@ export interface ChatMessage {
   text: string;
   thinking: string;
   toolCalls: ChatToolCall[];
+  images?: AgentImageAttachment[];
+  attachments?: AgentTextAttachment[];
   status: "streaming" | "done" | "error" | "aborted";
   mode?: AgentPromptMode;
   errorMessage?: string;
+}
+
+export interface SendPromptOptions {
+  images?: AgentImageAttachment[];
+  attachments?: AgentTextAttachment[];
+  fallbackText?: string;
 }
 
 interface ChatStoreState {
@@ -38,7 +52,7 @@ interface ChatStoreState {
   setPanelVisible: (visible: boolean) => void;
   setPanelWidth: (width: number) => void;
   hydrateAgentState: () => Promise<void>;
-  sendPrompt: (text: string, mode?: AgentPromptMode) => Promise<void>;
+  sendPrompt: (text: string, mode?: AgentPromptMode, options?: SendPromptOptions) => Promise<void>;
   abortRun: () => Promise<void>;
   newSession: () => Promise<void>;
   handleAgentEvent: (event: AgentStreamEvent) => void;
@@ -112,17 +126,27 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
   },
 
-  sendPrompt: async (text, mode) => {
+  sendPrompt: async (text, mode, options) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    const images = options?.images;
+    const attachments = options?.attachments;
+    const hasAttachments = Boolean(
+      (images && images.length > 0) || (attachments && attachments.length > 0),
+    );
+    const effectiveText =
+      trimmed ||
+      (hasAttachments ? options?.fallbackText || "Please inspect the attached content." : "");
+    if (!effectiveText) return;
 
     const effectiveMode: AgentPromptMode = mode ?? (get().isStreaming ? "steer" : "prompt");
     const userMsg: ChatMessage = {
       id: nextMessageId("user"),
       role: "user",
-      text: trimmed,
+      text: effectiveText,
       thinking: "",
       toolCalls: [],
+      ...(images && images.length > 0 ? { images } : {}),
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
       status: "done",
       mode: effectiveMode,
     };
@@ -134,8 +158,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 
     try {
       const res = await window.picodeBridge.sendAgentPrompt({
-        text: trimmed,
+        text: effectiveText,
         mode: effectiveMode,
+        ...(images && images.length > 0 ? { images } : {}),
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
       });
       if (res.disposition === "started") {
         set((state) => {
