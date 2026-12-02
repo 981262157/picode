@@ -33,6 +33,20 @@ export {
   RuntimeInfoSchema,
   validateSchema,
 } from "./ipc.js";
+export {
+  type DiagnosticItem,
+  DiagnosticItemSchema,
+  type DiagnosticSeverity,
+  DiagnosticSeveritySchema,
+  type DiagnosticSource,
+  DiagnosticSourceSchema,
+  type DiagnosticsSnapshot,
+  DiagnosticsSnapshotSchema,
+  type DiagnosticsSummary,
+  DiagnosticsSummarySchema,
+  type RunProjectCheckRequest,
+  RunProjectCheckRequestSchema,
+} from "./lsp.js";
 export { isSameNormalizedPath, normalizePathSlashes, pathToFileUri } from "./path-utils.js";
 export {
   type AuthSource,

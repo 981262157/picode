@@ -5,6 +5,8 @@ import {
   AgentStreamEventSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
+  DiagnosticItemSchema,
+  DiagnosticsSnapshotSchema,
   FsWatchEventSchema,
   isSameNormalizedPath,
   ListDirResponseSchema,
@@ -228,6 +230,40 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
             models: [],
           },
         ],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(DiagnosticItemSchema, {
+        id: "tsc:src/a.ts:3:7:TS2322",
+        file: "src/a.ts",
+        line: 3,
+        column: 7,
+        severity: "error",
+        source: "tsc",
+        code: "TS2322",
+        message: "Type 'string' is not assignable to type 'number'.",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(DiagnosticItemSchema, {
+        id: "bad",
+        file: "src/a.ts",
+        line: 0,
+        column: 1,
+        severity: "error",
+        source: "tsc",
+        message: "invalid zero line",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateSchema(DiagnosticsSnapshotSchema, {
+        workspaceRoot: "D:/vscode/picode",
+        checkedAt: 123456,
+        running: false,
+        sources: ["tsc", "eslint"],
+        summary: { errors: 1, warnings: 0, infos: 0, total: 1 },
+        items: [],
+        checkerErrors: [],
       }).ok,
     ).toBe(true);
   });
