@@ -1,5 +1,6 @@
 import type * as Monaco from "monaco-editor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { t } from "../../i18n/en";
 import { ensureMonacoSetup } from "../../monaco-setup";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { EditorTabs } from "./EditorTabs";
@@ -19,8 +20,6 @@ export function CodeEditorPane() {
   const attachedPathRef = useRef<string | null>(null);
   const suppressChangeRef = useRef(false);
 
-  const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
-
   const workspace = useWorkspaceStore((s) => s.workspace);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const tabsByPath = useWorkspaceStore((s) => s.tabsByPath);
@@ -38,7 +37,7 @@ export function CodeEditorPane() {
 
     const editor = monaco.editor.create(el, {
       model: null,
-      theme: "vs-dark",
+      theme: "picode-dark",
       automaticLayout: true,
       minimap: { enabled: false },
       fontSize: 13,
@@ -55,7 +54,7 @@ export function CodeEditorPane() {
     });
 
     const cursorSub = editor.onDidChangeCursorPosition((e) => {
-      setCursorPos({ line: e.position.lineNumber, column: e.position.column });
+      useWorkspaceStore.getState().setCursorPos(e.position.lineNumber, e.position.column);
     });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
@@ -168,7 +167,7 @@ export function CodeEditorPane() {
       editor.focus();
       const pos = editor.getPosition();
       if (pos) {
-        setCursorPos({ line: pos.lineNumber, column: pos.column });
+        useWorkspaceStore.getState().setCursorPos(pos.lineNumber, pos.column);
       }
     }
   }, [activeTab, activeTabPath]);
@@ -176,51 +175,48 @@ export function CodeEditorPane() {
   const showNotice = Boolean(activeTab && (activeTab.isBinary || activeTab.tooLarge));
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col bg-[#0f1117]">
+    <div className="flex h-full min-w-0 flex-1 flex-col bg-[var(--pc-bg-editor)]">
       <EditorTabs />
 
       {activeTab && (
-        <div className="flex h-7 items-center justify-between border-b border-slate-800/70 bg-[#10131b] px-3 text-[11px] text-slate-400">
+        <div className="flex h-6 items-center justify-between border-b border-[var(--pc-border)] bg-[var(--pc-bg-editor)] px-3 text-[11px] text-[var(--pc-text-muted)]">
           <div className="flex items-center gap-1.5 truncate font-mono">
             {activeTab.relPath.split("/").map((part, idx, arr) => (
               <span key={arr.slice(0, idx + 1).join("/")} className="flex items-center gap-1.5">
-                {idx > 0 && <span className="text-slate-600">/</span>}
-                <span className={idx === arr.length - 1 ? "text-slate-200" : "text-slate-500"}>
+                {idx > 0 && <span className="text-[#5a5a5a]">/</span>}
+                <span
+                  className={
+                    idx === arr.length - 1 ? "text-[var(--pc-text)]" : "text-[var(--pc-text-muted)]"
+                  }
+                >
                   {part}
                 </span>
               </span>
             ))}
             {activeTab.deletedExternally && (
-              <span className="ml-2 rounded bg-rose-950 px-1.5 py-0.5 text-[10px] text-rose-300">
-                磁盘文件已删除
+              <span className="ml-2 rounded-[2px] bg-[#3a1d1d] px-1.5 py-0.5 text-[10px] text-[#f48771]">
+                {t.editor.deletedOnDisk}
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            {!showNotice && (
-              <span>
-                Ln {cursorPos.line}, Col {cursorPos.column}
-              </span>
-            )}
-            <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-slate-300">
-              {inferMonacoLanguage(activeTab.relPath)}
-            </span>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              data-testid="save-tab-btn"
               disabled={
                 (!activeTab.isDirty && !activeTab.deletedExternally) ||
                 activeTab.isSaving ||
                 showNotice
               }
               onClick={() => void saveTab(activeTab.relPath)}
-              className="rounded bg-sky-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              className="rounded-[2px] bg-[var(--pc-accent)] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[var(--pc-accent-hover)] disabled:cursor-not-allowed disabled:bg-transparent disabled:text-[var(--pc-text-muted)]"
             >
               {activeTab.isSaving
-                ? "Saving..."
+                ? t.editor.saving
                 : activeTab.isDirty || activeTab.deletedExternally
-                  ? "Save (Ctrl+S)"
-                  : "Saved"}
+                  ? `${t.editor.save} (Ctrl+S)`
+                  : t.editor.saved}
             </button>
           </div>
         </div>
@@ -233,34 +229,36 @@ export function CodeEditorPane() {
         />
 
         {!activeTab && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-slate-400">
-            <p className="text-sm font-medium text-slate-200">
-              {workspace ? `已打开工作区: ${workspace.name}` : "欢迎使用 Pi-Code Desktop"}
-            </p>
-            <p className="max-w-md text-xs text-slate-500">
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm font-medium text-[var(--pc-text-bright)]">
               {workspace
-                ? "点击左侧文件树打开多个标签页并独立编辑，按 Ctrl+S 保存当前文件。"
-                : "打开本地项目文件夹以浏览文件树并开始编码。"}
+                ? `${t.editor.welcomeWorkspacePrefix} ${workspace.name}`
+                : t.editor.welcomeTitle}
+            </p>
+            <p className="max-w-md text-xs text-[var(--pc-text-muted)]">
+              {workspace
+                ? t.editor.welcomeSubtitleHasWorkspace
+                : t.editor.welcomeSubtitleNoWorkspace}
             </p>
             {!workspace && (
               <button
                 type="button"
                 onClick={() => void openWorkspaceDialog()}
-                className="mt-1 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+                className="mt-1 rounded-[2px] bg-[var(--pc-accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--pc-accent-hover)]"
               >
-                打开本地文件夹
+                {t.explorer.openFolderButton}
               </button>
             )}
           </div>
         )}
 
         {showNotice && activeTab && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-slate-400">
-            <p className="text-sm font-medium text-slate-200">{activeTab.relPath}</p>
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--pc-text-muted)]">
+            <p className="text-sm font-medium text-[var(--pc-text)]">{activeTab.relPath}</p>
             <p>
               {activeTab.tooLarge
-                ? `文件体积过大 (${(activeTab.size / 1024 / 1024).toFixed(2)} MB)，暂不支持直接在编辑器打开。`
-                : "检测到二进制文件，已跳过文本渲染。"}
+                ? t.editor.tooLargeNotice((activeTab.size / 1024 / 1024).toFixed(2))
+                : t.editor.binaryNotice}
             </p>
           </div>
         )}

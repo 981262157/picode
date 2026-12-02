@@ -1,5 +1,6 @@
 import { File, FileCode2, FileText, Save, X } from "lucide-react";
 import { useState } from "react";
+import { t } from "../../i18n/en";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 function renderTabIcon(relPath: string) {
@@ -11,12 +12,12 @@ function renderTabIcon(relPath: string) {
     lower.endsWith(".jsx") ||
     lower.endsWith(".json")
   ) {
-    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
+    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#519aba]" />;
   }
   if (lower.endsWith(".md") || lower.endsWith(".txt")) {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-slate-400" />;
+    return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />;
   }
-  return <File className="h-3.5 w-3.5 shrink-0 text-slate-400" />;
+  return <File className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />;
 }
 
 function getFileName(relPath: string): string {
@@ -48,11 +49,11 @@ export function EditorTabs() {
   };
 
   return (
-    <div className="flex flex-col border-b border-slate-800 bg-[#11141d]">
-      <div className="flex h-9 items-center justify-between">
+    <div className="flex flex-col border-b border-[var(--pc-border)] bg-[var(--pc-bg-titlebar)]">
+      <div className="flex h-[35px] items-center justify-between">
         <div
           role="tablist"
-          aria-label="Open files"
+          aria-label={t.tabs.openFilesLabel}
           className="flex min-w-0 flex-1 items-center overflow-x-auto"
         >
           {openTabs.map((relPath) => {
@@ -66,10 +67,10 @@ export function EditorTabs() {
                 data-testid="editor-tab"
                 data-relpath={relPath}
                 data-dirty={tab.isDirty ? "true" : "false"}
-                className={`group flex h-9 max-w-52 shrink-0 items-center border-r border-slate-800/80 border-t-2 text-xs transition-colors ${
+                className={`group flex h-[35px] max-w-52 shrink-0 items-center border-r border-[var(--pc-border)] border-t text-xs transition-colors ${
                   isActive
-                    ? "border-t-sky-400 bg-[#0f1117] text-slate-100"
-                    : "border-t-transparent bg-[#151822] text-slate-400 hover:bg-[#191d29] hover:text-slate-200"
+                    ? "border-t-[var(--pc-accent)] bg-[var(--pc-bg-editor)] text-[var(--pc-text-bright)]"
+                    : "border-t-transparent bg-[var(--pc-bg-titlebar)] text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-surface)] hover:text-[var(--pc-text)]"
                 }`}
               >
                 <button
@@ -88,7 +89,9 @@ export function EditorTabs() {
                 >
                   {renderTabIcon(relPath)}
                   <span
-                    className={`truncate ${tab.deletedExternally ? "line-through text-rose-400" : ""}`}
+                    className={`truncate ${
+                      tab.deletedExternally ? "line-through text-[var(--pc-danger)]" : ""
+                    }`}
                   >
                     {getFileName(relPath)}
                   </span>
@@ -102,19 +105,19 @@ export function EditorTabs() {
                     e.stopPropagation();
                     handleCloseClick(relPath);
                   }}
-                  className="mr-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-slate-700/80"
+                  className="mr-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-[var(--pc-bg-active)]"
                 >
                   {tab.isDirty ? (
                     <>
                       <span
                         data-testid="dirty-dot"
-                        className="h-2 w-2 rounded-full bg-amber-400 group-hover:hidden"
-                        title="未保存修改"
+                        className="h-2 w-2 rounded-full bg-[var(--pc-dirty)] group-hover:hidden"
+                        title={t.tabs.unsavedTooltip}
                       />
-                      <X className="hidden h-3 w-3 text-slate-300 group-hover:block" />
+                      <X className="hidden h-3 w-3 text-[var(--pc-text)] group-hover:block" />
                     </>
                   ) : (
-                    <X className="h-3 w-3 text-slate-400 opacity-70 group-hover:opacity-100" />
+                    <X className="h-3 w-3 text-[var(--pc-text-muted)] opacity-75 group-hover:text-[var(--pc-text)] group-hover:opacity-100" />
                   )}
                 </button>
               </div>
@@ -125,21 +128,24 @@ export function EditorTabs() {
         {dirtyCount > 1 && (
           <button
             type="button"
-            title="全部保存 (Ctrl+Shift+S)"
+            title={t.tabs.saveAllTitle}
             onClick={() => void saveAllTabs()}
-            className="mx-2 flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+            className="mx-2 flex shrink-0 items-center gap-1 rounded-[2px] bg-[#2a2d2e] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[#37373d] hover:text-white"
           >
-            <Save className="h-3 w-3 text-sky-400" />
-            <span>全部保存 ({dirtyCount})</span>
+            <Save className="h-3 w-3 text-[var(--pc-accent)]" />
+            <span>
+              {t.tabs.saveAllButton} ({dirtyCount})
+            </span>
           </button>
         )}
       </div>
 
       {confirmClosePath && tabsByPath[confirmClosePath]?.isDirty && (
-        <div className="flex items-center justify-between border-t border-amber-900/50 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-200">
+        <div className="flex items-center justify-between border-t border-[#4b3817] bg-[#292214] px-3 py-1.5 text-xs text-[#e2c08d]">
           <span className="truncate">
-            文件 <strong className="font-mono">{confirmClosePath}</strong>{" "}
-            有未保存修改，关闭前是否保存？
+            {t.tabs.confirmDirtyPromptPrefix}{" "}
+            <strong className="font-mono">{confirmClosePath}</strong>.{" "}
+            {t.tabs.confirmDirtyPromptSuffix}
           </span>
           <div className="ml-3 flex shrink-0 items-center gap-2">
             <button
@@ -153,9 +159,9 @@ export function EditorTabs() {
                   }
                 });
               }}
-              className="rounded bg-sky-600 px-2 py-0.5 text-[11px] text-white hover:bg-sky-500"
+              className="rounded-[2px] bg-[var(--pc-accent)] px-2 py-0.5 text-[11px] text-white hover:bg-[var(--pc-accent-hover)]"
             >
-              保存并关闭
+              {t.tabs.saveAndClose}
             </button>
             <button
               type="button"
@@ -164,16 +170,16 @@ export function EditorTabs() {
                 setConfirmClosePath(null);
                 closeTab(path, { force: true });
               }}
-              className="rounded bg-rose-700 px-2 py-0.5 text-[11px] text-white hover:bg-rose-600"
+              className="rounded-[2px] bg-[#a1260d] px-2 py-0.5 text-[11px] text-white hover:bg-[#c53216]"
             >
-              不保存丢弃
+              {t.tabs.discard}
             </button>
             <button
               type="button"
               onClick={() => setConfirmClosePath(null)}
-              className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+              className="rounded-[2px] bg-[#2a2d2e] px-2 py-0.5 text-[11px] text-[var(--pc-text)] hover:bg-[#37373d]"
             >
-              取消
+              {t.tabs.cancel}
             </button>
           </div>
         </div>

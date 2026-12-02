@@ -1,0 +1,63 @@
+export const enMessages = {
+  app: {
+    name: "Pi-Code",
+    dismiss: "Dismiss",
+  },
+  menu: {
+    file: "File",
+    view: "View",
+    openFolder: "Open Folder...",
+    save: "Save",
+    saveAll: "Save All",
+    toggleExplorer: "Toggle Explorer",
+    openFolderShort: "Open Folder",
+  },
+  explorer: {
+    title: "Explorer",
+    newFile: "New File",
+    newFolder: "New Folder",
+    refresh: "Refresh Explorer",
+    newFilePlaceholder: "New file name...",
+    newFolderPlaceholder: "New folder name...",
+    renamePlaceholder: "Rename to...",
+    newFileInside: "New File",
+    newFolderInside: "New Folder",
+    rename: "Rename",
+    delete: "Delete",
+    confirmDeleteTitle: "Click again to confirm delete",
+    confirmDeleteLabel: "Confirm",
+    emptyTitle: "No folder opened.",
+    openFolderButton: "Open Folder",
+  },
+  tabs: {
+    openFilesLabel: "Open editors",
+    unsavedTooltip: "Unsaved changes",
+    saveAllButton: "Save All",
+    saveAllTitle: "Save All (Ctrl+Shift+S)",
+    confirmDirtyPromptPrefix: "Unsaved changes in",
+    confirmDirtyPromptSuffix: "Save before closing?",
+    saveAndClose: "Save & Close",
+    discard: "Discard",
+    cancel: "Cancel",
+  },
+  editor: {
+    deletedOnDisk: "Deleted on disk",
+    save: "Save",
+    saving: "Saving...",
+    saved: "Saved",
+    welcomeWorkspacePrefix: "Workspace:",
+    welcomeTitle: "Pi-Code",
+    welcomeSubtitleHasWorkspace:
+      "Select a file in Explorer to start editing across tabs (Ctrl+S to save).",
+    welcomeSubtitleNoWorkspace: "Open a local folder to browse files and start coding.",
+    tooLargeNotice: (sizeMb: string) => `File is too large (${sizeMb} MB) to open in the editor.`,
+    binaryNotice: "Binary file detected. Text rendering skipped.",
+  },
+  status: {
+    probing: "Probing runtime...",
+    utf8: "UTF-8",
+    noWorkspace: "No Folder",
+  },
+} as const;
+
+export const t = enMessages;

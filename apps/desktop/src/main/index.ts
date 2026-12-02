@@ -3,12 +3,37 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IPC_CHANNELS } from "@picode/protocol";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, Menu } from "electron";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const isSmokeMode = process.env.PICODE_SMOKE_CHECK === "1" || process.argv.includes("--smoke-exit");
+if (isSmokeMode) {
+  app.setPath("userData", join(tmpdir(), "picode-smoke-userdata"));
+}
+
+function installAcceleratorMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [{ role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" }],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 const fsService = new WorkspaceFsService({
   onWatchEvent: (event) => {
@@ -27,8 +52,15 @@ async function createMainWindow(): Promise<{ win: BrowserWindow; consoleErrors: 
     minWidth: 960,
     minHeight: 600,
     show: !isSmokeMode,
-    backgroundColor: "#0f1117",
+    backgroundColor: "#1f1f1f",
     title: "Pi-Code",
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#181818",
+      symbolColor: "#cccccc",
+      height: 35,
+    },
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(currentDir, "../preload/index.cjs"),
       contextIsolation: true,
@@ -36,6 +68,7 @@ async function createMainWindow(): Promise<{ win: BrowserWindow; consoleErrors: 
       sandbox: true,
     },
   });
+  win.setMenuBarVisibility(false);
 
   const consoleErrors: string[] = [];
   if (isSmokeMode) {
@@ -139,10 +172,8 @@ async function runSmokeVerification(
         const dirtyAfterSwitch = helloTab()?.getAttribute("data-dirty") === "true";
 
         // Save via Save button
-        const saveBtn = Array.from(document.querySelectorAll("button")).find((b) =>
-          b.textContent?.includes("Save (Ctrl+S)"),
-        );
-        saveBtn?.click();
+        const saveBtn = document.querySelector('[data-testid="save-tab-btn"]');
+        if (saveBtn instanceof HTMLButtonElement) saveBtn.click();
         while (helloTab()?.getAttribute("data-dirty") !== "false" && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 50));
         }
@@ -153,6 +184,8 @@ async function runSmokeVerification(
         const hasHello = Boolean(document.querySelector('[data-relpath="hello.ts"]'));
         const hasWatchedFile = Boolean(document.querySelector('[data-relpath="external-watch.ts"]'));
         const hasMonaco = Boolean(document.querySelector(".monaco-editor"));
+        const hasTitleBar = Boolean(document.querySelector('[data-testid="titlebar"]'));
+        const hasStatusBar = Boolean(document.querySelector('[data-testid="statusbar"]'));
         const cleanAfterSave = helloTab()?.getAttribute("data-dirty") === "false";
         return {
           ping,
@@ -164,17 +197,23 @@ async function runSmokeVerification(
           hasHello,
           hasWatchedFile,
           hasMonaco,
+          hasTitleBar,
+          hasStatusBar,
         };
       })()
     `);
     const diskContent = readFileSync(join(smokeWorkspace, "hello.ts"), "utf8");
     const diskSaved = diskContent.includes("// edited");
+    const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
-      JSON.stringify({ ...smokeResult, focusInfo, diskSaved, consoleErrors }),
+      JSON.stringify({ ...smokeResult, focusInfo, diskSaved, menuBarHidden, consoleErrors }),
     );
     const ok =
       smokeResult.hasMonaco &&
+      smokeResult.hasTitleBar &&
+      smokeResult.hasStatusBar &&
+      menuBarHidden &&
       smokeResult.tabCount === 2 &&
       smokeResult.dirtyAfterEdit &&
       smokeResult.dirtyAfterSwitch &&
@@ -186,17 +225,26 @@ async function runSmokeVerification(
       smokeResult.info?.sqliteReady === true &&
       consoleErrors.length === 0;
     await fsService.dispose();
-    rmSync(smokeWorkspace, { recursive: true, force: true });
+    try {
+      rmSync(smokeWorkspace, { recursive: true, force: true });
+    } catch {
+      // ignore temp workspace cleanup locks on exit
+    }
     app.exit(ok ? 0 : 1);
   } catch (error) {
     console.error("ELECTRON_SMOKE_FAILED", error);
     await fsService.dispose();
-    rmSync(smokeWorkspace, { recursive: true, force: true });
+    try {
+      rmSync(smokeWorkspace, { recursive: true, force: true });
+    } catch {
+      // ignore temp workspace cleanup locks on exit
+    }
     app.exit(1);
   }
 }
 
 app.whenReady().then(async () => {
+  installAcceleratorMenu();
   registerIpcHandlers(fsService);
 
   let smokeWorkspace: string | undefined;

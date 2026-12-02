@@ -72,7 +72,7 @@ export function registerIpcHandlers(fsService: WorkspaceFsService): void {
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_OPEN_DIALOG, async (event) => {
     const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? undefined;
     const dialogOpts: Electron.OpenDialogOptions = {
-      title: "打开项目文件夹",
+      title: "Open Folder",
       properties: ["openDirectory", "createDirectory"],
     };
     const result = ownerWindow

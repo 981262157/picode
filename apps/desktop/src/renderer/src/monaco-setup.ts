@@ -7,7 +7,7 @@ import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 
 let initialized = false;
 
-/** Configure Monaco Web Workers and TS/JS language service defaults once per renderer. */
+/** Configure Monaco Web Workers, VS Code Dark Modern theme, and TS/JS language defaults once. */
 export function ensureMonacoSetup(): typeof monaco {
   if (!initialized) {
     self.MonacoEnvironment = {
@@ -21,6 +21,20 @@ export function ensureMonacoSetup(): typeof monaco {
         return new editorWorker();
       },
     };
+
+    monaco.editor.defineTheme("picode-dark", {
+      base: "vs-dark",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#1f1f1f",
+        "editorGutter.background": "#1f1f1f",
+        "editorLineNumber.foreground": "#6e7681",
+        "editorLineNumber.activeForeground": "#cccccc",
+        "editorWidget.background": "#252526",
+        "editorWidget.border": "#3c3c3c",
+      },
+    });
 
     const sharedCompilerOptions: monaco.typescript.CompilerOptions = {
       target: monaco.typescript.ScriptTarget.ESNext,

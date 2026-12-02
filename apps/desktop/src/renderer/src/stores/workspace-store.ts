@@ -21,6 +21,8 @@ interface WorkspaceState {
   openTabs: string[];
   tabsByPath: Record<string, EditorTabState>;
   activeTabPath: string | null;
+  cursorPos: { line: number; column: number };
+  explorerVisible: boolean;
   errorMessage: string | null;
 
   hydrateCurrentWorkspace: () => Promise<void>;
@@ -32,6 +34,8 @@ interface WorkspaceState {
   setActiveTab: (relPath: string) => void;
   closeTab: (relPath: string, options?: { force?: boolean }) => boolean;
   updateTabDraft: (relPath: string, content: string) => void;
+  setCursorPos: (line: number, column: number) => void;
+  toggleExplorer: () => void;
   saveTab: (relPath?: string) => Promise<void>;
   saveAllTabs: () => Promise<void>;
   createEntry: (parentRelPath: string, name: string, kind: FsEntryKind) => Promise<void>;
@@ -89,9 +93,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openTabs: [],
   tabsByPath: {},
   activeTabPath: null,
+  cursorPos: { line: 1, column: 1 },
+  explorerVisible: true,
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
+  setCursorPos: (line: number, column: number) => set({ cursorPos: { line, column } }),
+  toggleExplorer: () => set((state) => ({ explorerVisible: !state.explorerVisible })),
 
   hydrateCurrentWorkspace: async () => {
     try {

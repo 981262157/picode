@@ -1,18 +1,19 @@
 import type { RuntimeInfo } from "@picode/protocol";
-import { FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CodeEditorPane } from "./features/editor/CodeEditorPane";
 import { FileTree } from "./features/explorer/FileTree";
+import { StatusBar } from "./features/workbench/StatusBar";
+import { TitleBar } from "./features/workbench/TitleBar";
+import { t } from "./i18n/en";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
 export function App() {
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
   const [ipcError, setIpcError] = useState<string | null>(null);
 
-  const workspace = useWorkspaceStore((s) => s.workspace);
+  const explorerVisible = useWorkspaceStore((s) => s.explorerVisible);
   const fsError = useWorkspaceStore((s) => s.errorMessage);
   const clearError = useWorkspaceStore((s) => s.clearError);
-  const openWorkspaceDialog = useWorkspaceStore((s) => s.openWorkspaceDialog);
   const hydrateCurrentWorkspace = useWorkspaceStore((s) => s.hydrateCurrentWorkspace);
   const handleWatchEvent = useWorkspaceStore((s) => s.handleWatchEvent);
 
@@ -36,67 +37,29 @@ export function App() {
       handleWatchEvent(event);
     });
 
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        useWorkspaceStore.getState().toggleExplorer();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalShortcuts);
+
     return () => {
       cancelled = true;
       unsubWatch();
+      window.removeEventListener("keydown", handleGlobalShortcuts);
     };
   }, [handleWatchEvent, hydrateCurrentWorkspace]);
 
   const activeError = fsError ?? ipcError;
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-[#0f1117] text-slate-100">
-      <header className="flex h-10 shrink-0 items-center justify-between border-b border-slate-800 bg-[#151822] px-3 text-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="font-semibold tracking-wide text-sky-400">Pi-Code</span>
-          <button
-            type="button"
-            onClick={() => void openWorkspaceDialog()}
-            className="flex items-center gap-1.5 rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span>{workspace ? workspace.name : "Open Folder"}</span>
-          </button>
-          {workspace && (
-            <span className="hidden truncate font-mono text-[11px] text-slate-500 md:inline">
-              {workspace.rootPath}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {runtimeInfo ? (
-            <>
-              <span className="hidden text-slate-400 sm:inline">
-                Electron {runtimeInfo.electronVersion}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[11px] ${
-                  runtimeInfo.nodePtyReady
-                    ? "bg-emerald-950 text-emerald-300"
-                    : "bg-rose-950 text-rose-300"
-                }`}
-              >
-                pty: {runtimeInfo.nodePtyReady ? "OK" : "ERR"}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[11px] ${
-                  runtimeInfo.sqliteReady
-                    ? "bg-emerald-950 text-emerald-300"
-                    : "bg-rose-950 text-rose-300"
-                }`}
-              >
-                sqlite: {runtimeInfo.sqliteReady ? "OK" : "ERR"}
-              </span>
-            </>
-          ) : (
-            <span className="text-slate-500">Probing runtime...</span>
-          )}
-        </div>
-      </header>
+    <div className="flex h-screen w-screen flex-col bg-[var(--pc-bg-editor)] text-[var(--pc-text)]">
+      <TitleBar />
 
       {activeError && (
-        <div className="flex items-center justify-between border-b border-rose-900 bg-rose-950/70 px-3 py-1.5 text-xs text-rose-200">
+        <div className="flex items-center justify-between border-b border-[#5a1d1d] bg-[#3a1d1d] px-3 py-1 text-xs text-[#f48771]">
           <span className="truncate">{activeError}</span>
           <button
             type="button"
@@ -104,17 +67,19 @@ export function App() {
               clearError();
               setIpcError(null);
             }}
-            className="ml-3 rounded px-1.5 py-0.5 text-[11px] hover:bg-rose-900"
+            className="ml-3 rounded-[2px] px-1.5 py-0.5 text-[11px] hover:bg-[#5a1d1d]"
           >
-            关闭
+            {t.app.dismiss}
           </button>
         </div>
       )}
 
       <div className="flex min-h-0 flex-1">
-        <FileTree />
+        {explorerVisible && <FileTree />}
         <CodeEditorPane />
       </div>
+
+      <StatusBar runtimeInfo={runtimeInfo} />
     </div>
   );
 }

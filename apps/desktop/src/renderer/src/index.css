@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+:root,
+[data-theme="dark"] {
+  --pc-bg-titlebar: #181818;
+  --pc-bg-sidebar: #181818;
+  --pc-bg-surface: #202020;
+  --pc-bg-editor: #1f1f1f;
+  --pc-bg-hover: #2a2d2e;
+  --pc-bg-active: #37373d;
+  --pc-bg-selection: #04395e;
+  --pc-bg-input: #252526;
+  --pc-border: #2b2b2b;
+  --pc-border-strong: #3c3c3c;
+  --pc-text: #cccccc;
+  --pc-text-bright: #ffffff;
+  --pc-text-muted: #858585;
+  --pc-accent: #0078d4;
+  --pc-accent-hover: #026ec1;
+  --pc-dirty: #e2c08d;
+  --pc-danger: #f14c4c;
+  --pc-success: #73c991;
+}
+
 html,
 body,
 #root {
@@ -7,4 +29,32 @@ body,
   width: 100%;
   margin: 0;
   overflow: hidden;
+  background-color: var(--pc-bg-editor);
+  color: var(--pc-text);
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.pc-drag {
+  -webkit-app-region: drag;
+}
+
+.pc-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.35);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(121, 121, 121, 0.55);
 }

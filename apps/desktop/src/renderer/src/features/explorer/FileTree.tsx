@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { t } from "../../i18n/en";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 
 type InlinePromptState =
@@ -32,12 +33,12 @@ function renderFileIcon(name: string) {
     lower.endsWith(".jsx") ||
     lower.endsWith(".json")
   ) {
-    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
+    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#519aba]" />;
   }
   if (lower.endsWith(".md") || lower.endsWith(".txt")) {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-slate-400" />;
+    return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />;
   }
-  return <File className="h-3.5 w-3.5 shrink-0 text-slate-400" />;
+  return <File className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />;
 }
 
 interface InlineInputRowProps {
@@ -87,7 +88,7 @@ function InlineInputRow({
         onKeyDown={(e) => {
           if (e.key === "Escape") onCancel();
         }}
-        className="w-full rounded border border-sky-500 bg-[#0b0e14] px-1.5 py-0.5 text-xs text-slate-100 outline-none"
+        className="w-full rounded-[2px] border border-[var(--pc-accent)] bg-[#252526] px-1.5 py-0.5 text-xs text-[var(--pc-text-bright)] outline-none"
       />
     </form>
   );
@@ -125,7 +126,11 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
       {promptState?.mode === "create" && promptState.parentRelPath === parentRelPath && (
         <InlineInputRow
           depth={depth}
-          placeholder={promptState.kind === "directory" ? "新建文件夹名..." : "新建文件名..."}
+          placeholder={
+            promptState.kind === "directory"
+              ? t.explorer.newFolderPlaceholder
+              : t.explorer.newFilePlaceholder
+          }
           onSubmit={(name) => {
             setPromptState(null);
             void createEntry(parentRelPath, name, promptState.kind);
@@ -146,7 +151,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
               key={entry.relPath}
               depth={depth}
               initialValue={entry.name}
-              placeholder="重命名为..."
+              placeholder={t.explorer.renamePlaceholder}
               onSubmit={(newName) => {
                 setPromptState(null);
                 void renameEntry(entry.relPath, newName);
@@ -163,23 +168,23 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
               data-relpath={entry.relPath}
               className={`group flex items-center justify-between pr-2 text-xs select-none ${
                 isSelected
-                  ? "bg-sky-950/70 text-sky-200"
+                  ? "bg-[var(--pc-bg-selection)] text-[var(--pc-text-bright)]"
                   : entry.ignored
-                    ? "text-slate-500 hover:bg-slate-800/40"
-                    : "text-slate-300 hover:bg-slate-800/60"
+                    ? "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)]"
+                    : "text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)]"
               }`}
               style={{ paddingLeft: `${depth * 14 + 8}px` }}
             >
               <button
                 type="button"
                 onClick={() => handleEntryClick(entry)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left"
+                className="flex min-w-0 flex-1 items-center gap-1.5 py-[3px] text-left"
               >
                 {isDir ? (
                   isExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />
                   )
                 ) : (
                   <span className="w-3.5 shrink-0" />
@@ -187,9 +192,9 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
 
                 {isDir ? (
                   isExpanded ? (
-                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#dcb67a]" />
                   ) : (
-                    <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <Folder className="h-3.5 w-3.5 shrink-0 text-[#dcb67a]" />
                   )
                 ) : (
                   renderFileIcon(entry.name)
@@ -203,7 +208,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                   <>
                     <button
                       type="button"
-                      title="在此目录下新建文件"
+                      title={t.explorer.newFileInside}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (!isExpanded) void toggleDir(entry.relPath);
@@ -213,13 +218,13 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                           kind: "file",
                         });
                       }}
-                      className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+                      className="rounded p-0.5 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
                     >
                       <FilePlus className="h-3 w-3" />
                     </button>
                     <button
                       type="button"
-                      title="在此目录下新建文件夹"
+                      title={t.explorer.newFolderInside}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (!isExpanded) void toggleDir(entry.relPath);
@@ -229,7 +234,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                           kind: "directory",
                         });
                       }}
-                      className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+                      className="rounded p-0.5 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
                     >
                       <FolderPlus className="h-3 w-3" />
                     </button>
@@ -237,7 +242,7 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                 )}
                 <button
                   type="button"
-                  title="重命名"
+                  title={t.explorer.rename}
                   onClick={(e) => {
                     e.stopPropagation();
                     setPromptState({
@@ -246,33 +251,33 @@ function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: Tre
                       initialValue: entry.name,
                     });
                   }}
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+                  className="rounded p-0.5 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
                 >
                   <Pencil className="h-3 w-3" />
                 </button>
                 {pendingDelete === entry.relPath ? (
                   <button
                     type="button"
-                    title="再次点击确认删除"
+                    title={t.explorer.confirmDeleteTitle}
                     onClick={(e) => {
                       e.stopPropagation();
                       setPendingDelete(null);
                       void deleteEntry(entry.relPath);
                     }}
                     onMouseLeave={() => setPendingDelete(null)}
-                    className="rounded bg-rose-700 px-1 py-0.5 text-[10px] text-white hover:bg-rose-600"
+                    className="rounded bg-[#a1260d] px-1 py-0.5 text-[10px] text-white hover:bg-[#c53216]"
                   >
-                    确认
+                    {t.explorer.confirmDeleteLabel}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    title="删除"
+                    title={t.explorer.delete}
                     onClick={(e) => {
                       e.stopPropagation();
                       setPendingDelete(entry.relPath);
                     }}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-rose-400"
+                    className="rounded p-0.5 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-danger)]"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -302,36 +307,36 @@ export function FileTree() {
   const [promptState, setPromptState] = useState<InlinePromptState>(null);
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-[#12151e]">
-      <div className="flex h-9 items-center justify-between border-b border-slate-800 px-3">
-        <span className="truncate text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-          {workspace ? workspace.name : "Explorer"}
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-[var(--pc-border)] bg-[var(--pc-bg-sidebar)]">
+      <div className="flex h-[35px] items-center justify-between border-b border-[var(--pc-border)] px-3">
+        <span className="truncate text-[11px] font-medium tracking-wider text-[var(--pc-text-muted)] uppercase">
+          {workspace ? workspace.name : t.explorer.title}
         </span>
         {workspace && (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <button
               type="button"
-              title="新建文件"
+              title={t.explorer.newFile}
               onClick={() => setPromptState({ mode: "create", parentRelPath: "", kind: "file" })}
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="rounded p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
             >
               <FilePlus className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              title="新建文件夹"
+              title={t.explorer.newFolder}
               onClick={() =>
                 setPromptState({ mode: "create", parentRelPath: "", kind: "directory" })
               }
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="rounded p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
             >
               <FolderPlus className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              title="刷新文件树"
+              title={t.explorer.refresh}
               onClick={() => void refreshDir("")}
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="rounded p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
@@ -349,13 +354,13 @@ export function FileTree() {
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
-            <p className="text-xs text-slate-500">尚未打开任何工作区文件夹</p>
+            <p className="text-xs text-[var(--pc-text-muted)]">{t.explorer.emptyTitle}</p>
             <button
               type="button"
               onClick={() => void openWorkspaceDialog()}
-              className="rounded bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="rounded-[2px] bg-[#2a2d2e] px-3 py-1.5 text-xs text-[var(--pc-text)] hover:bg-[#37373d] hover:text-white"
             >
-              打开文件夹
+              {t.explorer.openFolderButton}
             </button>
           </div>
         )}
