@@ -1,21 +1,26 @@
-import type {
-  FsEntry,
-  FsEntryKind,
-  FsWatchEvent,
-  ReadFileResponse,
-  WorkspaceInfo,
-} from "@picode/protocol";
+import type { FsEntry, FsEntryKind, FsWatchEvent, WorkspaceInfo } from "@picode/protocol";
 import { create } from "zustand";
+
+export interface EditorTabState {
+  relPath: string;
+  savedContent: string;
+  draftContent: string;
+  size: number;
+  isBinary: boolean;
+  tooLarge: boolean;
+  isDirty: boolean;
+  isSaving: boolean;
+  deletedExternally?: boolean;
+}
 
 interface WorkspaceState {
   workspace: WorkspaceInfo | null;
   entriesByDir: Record<string, FsEntry[]>;
   expandedDirs: Record<string, boolean>;
   loadingDirs: Record<string, boolean>;
-  activeFile: ReadFileResponse | null;
-  draftContent: string;
-  isDirty: boolean;
-  isSaving: boolean;
+  openTabs: string[];
+  tabsByPath: Record<string, EditorTabState>;
+  activeTabPath: string | null;
   errorMessage: string | null;
 
   hydrateCurrentWorkspace: () => Promise<void>;
@@ -23,9 +28,12 @@ interface WorkspaceState {
   setWorkspaceRoot: (rootPath: string) => Promise<void>;
   refreshDir: (relPath: string) => Promise<void>;
   toggleDir: (relPath: string) => Promise<void>;
-  openFile: (relPath: string) => Promise<void>;
-  updateDraft: (content: string) => void;
-  saveActiveFile: () => Promise<void>;
+  openFile: (relPath: string, options?: { forceReload?: boolean }) => Promise<void>;
+  setActiveTab: (relPath: string) => void;
+  closeTab: (relPath: string, options?: { force?: boolean }) => boolean;
+  updateTabDraft: (relPath: string, content: string) => void;
+  saveTab: (relPath?: string) => Promise<void>;
+  saveAllTabs: () => Promise<void>;
   createEntry: (parentRelPath: string, name: string, kind: FsEntryKind) => Promise<void>;
   renameEntry: (fromRelPath: string, newName: string) => Promise<void>;
   deleteEntry: (relPath: string) => Promise<void>;
@@ -48,15 +56,39 @@ function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function isSameOrDescendant(targetPath: string, basePath: string): boolean {
+  return targetPath === basePath || targetPath.startsWith(`${basePath}/`);
+}
+
+function replacePrefix(targetPath: string, oldPrefix: string, newPrefix: string): string {
+  if (targetPath === oldPrefix) return newPrefix;
+  if (targetPath.startsWith(`${oldPrefix}/`)) {
+    return `${newPrefix}${targetPath.slice(oldPrefix.length)}`;
+  }
+  return targetPath;
+}
+
+function pickNextActiveTab(
+  openTabs: string[],
+  closedIdx: number,
+  currentActive: string | null,
+  closedPath: string,
+): string | null {
+  if (currentActive !== closedPath) return currentActive;
+  const remaining = openTabs.filter((p) => p !== closedPath);
+  if (remaining.length === 0) return null;
+  const nextIdx = Math.min(closedIdx, remaining.length - 1);
+  return remaining[nextIdx] ?? null;
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   workspace: null,
   entriesByDir: {},
   expandedDirs: {},
   loadingDirs: {},
-  activeFile: null,
-  draftContent: "",
-  isDirty: false,
-  isSaving: false,
+  openTabs: [],
+  tabsByPath: {},
+  activeTabPath: null,
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
@@ -81,9 +113,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         workspace: res.workspace,
         entriesByDir: {},
         expandedDirs: {},
-        activeFile: null,
-        draftContent: "",
-        isDirty: false,
+        openTabs: [],
+        tabsByPath: {},
+        activeTabPath: null,
       });
       await get().refreshDir("");
     } catch (err) {
@@ -99,9 +131,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         workspace,
         entriesByDir: {},
         expandedDirs: {},
-        activeFile: null,
-        draftContent: "",
-        isDirty: false,
+        openTabs: [],
+        tabsByPath: {},
+        activeTabPath: null,
       });
       await get().refreshDir("");
     } catch (err) {
@@ -153,44 +185,150 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  openFile: async (relPath: string) => {
+  openFile: async (relPath: string, options = {}) => {
+    const existing = get().tabsByPath[relPath];
+    if (existing && !options.forceReload) {
+      set({ activeTabPath: relPath, errorMessage: null });
+      return;
+    }
+
     set({ errorMessage: null });
     try {
       const file = await window.picodeBridge.readFile({ relPath });
-      set({
-        activeFile: file,
-        draftContent: file.content,
-        isDirty: false,
+      set((state) => {
+        const currentExisting = state.tabsByPath[file.relPath];
+        const nextOpenTabs = state.openTabs.includes(file.relPath)
+          ? state.openTabs
+          : [...state.openTabs, file.relPath];
+        const nextTab: EditorTabState = {
+          relPath: file.relPath,
+          savedContent: file.content,
+          draftContent: currentExisting?.isDirty ? currentExisting.draftContent : file.content,
+          size: file.size,
+          isBinary: file.isBinary,
+          tooLarge: file.tooLarge,
+          isDirty: currentExisting?.isDirty ? currentExisting.draftContent !== file.content : false,
+          isSaving: false,
+          deletedExternally: false,
+        };
+        return {
+          openTabs: nextOpenTabs,
+          tabsByPath: { ...state.tabsByPath, [file.relPath]: nextTab },
+          activeTabPath: options.forceReload ? state.activeTabPath : file.relPath,
+        };
       });
     } catch (err) {
       set({ errorMessage: toErrorMessage(err) });
     }
   },
 
-  updateDraft: (content: string) => {
-    set((state) => ({
-      draftContent: content,
-      isDirty: state.activeFile ? content !== state.activeFile.content : false,
-    }));
+  setActiveTab: (relPath: string) => {
+    if (!get().tabsByPath[relPath]) return;
+    set({ activeTabPath: relPath });
   },
 
-  saveActiveFile: async () => {
-    const { activeFile, draftContent, isDirty } = get();
-    if (!activeFile || !isDirty || activeFile.isBinary || activeFile.tooLarge) return;
+  closeTab: (relPath: string, options = {}) => {
+    const state = get();
+    const tab = state.tabsByPath[relPath];
+    if (!tab) return true;
+    if (tab.isDirty && !options.force) {
+      return false;
+    }
 
-    set({ isSaving: true, errorMessage: null });
+    const idx = state.openTabs.indexOf(relPath);
+    const nextTabs = state.openTabs.filter((p) => p !== relPath);
+    const nextTabsByPath = { ...state.tabsByPath };
+    delete nextTabsByPath[relPath];
+
+    set({
+      openTabs: nextTabs,
+      tabsByPath: nextTabsByPath,
+      activeTabPath: pickNextActiveTab(state.openTabs, idx, state.activeTabPath, relPath),
+    });
+    return true;
+  },
+
+  updateTabDraft: (relPath: string, content: string) => {
+    set((state) => {
+      const tab = state.tabsByPath[relPath];
+      if (!tab) return state;
+      return {
+        tabsByPath: {
+          ...state.tabsByPath,
+          [relPath]: {
+            ...tab,
+            draftContent: content,
+            isDirty: content !== tab.savedContent,
+          },
+        },
+      };
+    });
+  },
+
+  saveTab: async (targetPath?: string) => {
+    const state = get();
+    const relPath = targetPath ?? state.activeTabPath;
+    if (!relPath) return;
+
+    const tab = state.tabsByPath[relPath];
+    if (!tab || (!tab.isDirty && !tab.deletedExternally) || tab.isBinary || tab.tooLarge) return;
+
+    set((s) => {
+      const current = s.tabsByPath[relPath];
+      if (!current) return s;
+      return {
+        errorMessage: null,
+        tabsByPath: {
+          ...s.tabsByPath,
+          [relPath]: { ...current, isSaving: true },
+        },
+      };
+    });
+
     try {
+      const contentToSave = get().tabsByPath[relPath]?.draftContent ?? tab.draftContent;
       const res = await window.picodeBridge.writeFile({
-        relPath: activeFile.relPath,
-        content: draftContent,
+        relPath,
+        content: contentToSave,
       });
-      set({
-        activeFile: { ...activeFile, content: draftContent, size: res.size },
-        isDirty: false,
-        isSaving: false,
+      set((s) => {
+        const current = s.tabsByPath[relPath];
+        if (!current) return s;
+        return {
+          tabsByPath: {
+            ...s.tabsByPath,
+            [relPath]: {
+              ...current,
+              savedContent: contentToSave,
+              size: res.size,
+              isDirty: current.draftContent !== contentToSave,
+              isSaving: false,
+              deletedExternally: false,
+            },
+          },
+        };
       });
     } catch (err) {
-      set({ isSaving: false, errorMessage: toErrorMessage(err) });
+      set((s) => {
+        const current = s.tabsByPath[relPath];
+        const nextTabsByPath = current
+          ? { ...s.tabsByPath, [relPath]: { ...current, isSaving: false } }
+          : s.tabsByPath;
+        return {
+          errorMessage: toErrorMessage(err),
+          tabsByPath: nextTabsByPath,
+        };
+      });
+    }
+  },
+
+  saveAllTabs: async () => {
+    const { openTabs, tabsByPath, saveTab } = get();
+    for (const relPath of openTabs) {
+      const tab = tabsByPath[relPath];
+      if (tab?.isDirty && !tab.isBinary && !tab.tooLarge) {
+        await saveTab(relPath);
+      }
     }
   },
 
@@ -225,10 +363,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ errorMessage: null });
     try {
       await window.picodeBridge.renameEntry({ fromRelPath, toRelPath });
-      const active = get().activeFile;
-      if (active && active.relPath === fromRelPath) {
-        set({ activeFile: { ...active, relPath: toRelPath } });
-      }
+      set((state) => {
+        const nextOpenTabs = state.openTabs.map((p) => replacePrefix(p, fromRelPath, toRelPath));
+        const nextTabsByPath: Record<string, EditorTabState> = {};
+        for (const [key, tab] of Object.entries(state.tabsByPath)) {
+          const nextPath = replacePrefix(key, fromRelPath, toRelPath);
+          nextTabsByPath[nextPath] = nextPath === key ? tab : { ...tab, relPath: nextPath };
+        }
+        const nextActive = state.activeTabPath
+          ? replacePrefix(state.activeTabPath, fromRelPath, toRelPath)
+          : null;
+        return {
+          openTabs: nextOpenTabs,
+          tabsByPath: nextTabsByPath,
+          activeTabPath: nextActive,
+        };
+      });
       await get().refreshDir(parentRelPath);
     } catch (err) {
       set({ errorMessage: toErrorMessage(err) });
@@ -240,10 +390,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ errorMessage: null });
     try {
       await window.picodeBridge.deleteEntry({ relPath });
-      const active = get().activeFile;
-      if (active && (active.relPath === relPath || active.relPath.startsWith(`${relPath}/`))) {
-        set({ activeFile: null, draftContent: "", isDirty: false });
-      }
+      set((state) => {
+        const nextTabs = state.openTabs.filter((p) => !isSameOrDescendant(p, relPath));
+        const nextTabsByPath: Record<string, EditorTabState> = {};
+        for (const [key, tab] of Object.entries(state.tabsByPath)) {
+          if (!isSameOrDescendant(key, relPath)) {
+            nextTabsByPath[key] = tab;
+          }
+        }
+        let nextActive = state.activeTabPath;
+        if (nextActive && isSameOrDescendant(nextActive, relPath)) {
+          nextActive = nextTabs[0] ?? null;
+        }
+        return {
+          openTabs: nextTabs,
+          tabsByPath: nextTabsByPath,
+          activeTabPath: nextActive,
+        };
+      });
       await get().refreshDir(parentRelPath);
     } catch (err) {
       set({ errorMessage: toErrorMessage(err) });
@@ -254,15 +418,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const state = get();
     if (!state.workspace || state.workspace.rootPath !== event.workspaceRoot) return;
 
-    // Reload currently open file on external disk modification if there are no unsaved edits
-    if (event.kind === "change" && state.activeFile?.relPath === event.relPath && !state.isDirty) {
-      void get().openFile(event.relPath);
-    } else if (
-      event.kind === "unlink" &&
-      state.activeFile?.relPath === event.relPath &&
-      !state.isDirty
-    ) {
-      set({ activeFile: null, draftContent: "", isDirty: false });
+    const watchedTab = state.tabsByPath[event.relPath];
+    if (watchedTab) {
+      if (event.kind === "change" && !watchedTab.isDirty) {
+        void get().openFile(event.relPath, { forceReload: true });
+      } else if (event.kind === "unlink") {
+        if (!watchedTab.isDirty) {
+          get().closeTab(event.relPath, { force: true });
+        } else {
+          set((s) => {
+            const current = s.tabsByPath[event.relPath];
+            if (!current) return s;
+            return {
+              tabsByPath: {
+                ...s.tabsByPath,
+                [event.relPath]: { ...current, deletedExternally: true },
+              },
+            };
+          });
+        }
+      }
     }
 
     if (event.kind === "change") return;

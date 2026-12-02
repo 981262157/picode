@@ -1,0 +1,158 @@
+import type { PicodeBridge } from "@picode/protocol";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useWorkspaceStore } from "./workspace-store";
+
+function createMockBridge(files: Record<string, string>): PicodeBridge {
+  return {
+    ping: vi.fn(),
+    getRuntimeInfo: vi.fn(),
+    openWorkspaceDialog: vi.fn(),
+    setWorkspaceRoot: vi.fn(async ({ rootPath }) => ({ rootPath, name: "mock-ws" })),
+    getCurrentWorkspace: vi.fn(async () => null),
+    listDir: vi.fn(async () => ({
+      relPath: "",
+      entries: Object.keys(files).map((relPath) => ({
+        name: relPath,
+        relPath,
+        kind: "file" as const,
+        ignored: false,
+      })),
+    })),
+    readFile: vi.fn(async ({ relPath }) => {
+      const content = files[relPath];
+      if (content === undefined) throw new Error(`Missing file: ${relPath}`);
+      return {
+        relPath,
+        content,
+        size: content.length,
+        isBinary: false,
+        tooLarge: false,
+      };
+    }),
+    writeFile: vi.fn(async ({ relPath, content }) => {
+      files[relPath] = content;
+      return { relPath, size: content.length };
+    }),
+    createEntry: vi.fn(async () => {}),
+    renameEntry: vi.fn(async ({ fromRelPath, toRelPath }) => {
+      const val = files[fromRelPath];
+      if (val !== undefined) {
+        delete files[fromRelPath];
+        files[toRelPath] = val;
+      }
+    }),
+    deleteEntry: vi.fn(async ({ relPath }) => {
+      delete files[relPath];
+    }),
+    onFsWatchEvent: vi.fn(() => () => {}),
+  };
+}
+
+describe("useWorkspaceStore multi-tab state (Slice 1.2)", () => {
+  let mockFiles: Record<string, string>;
+
+  beforeEach(async () => {
+    mockFiles = {
+      "a.ts": "export const a = 1;\n",
+      "b.md": "# Doc B\n",
+      "c.js": "console.log('c');\n",
+    };
+    vi.stubGlobal("window", { picodeBridge: createMockBridge(mockFiles) });
+    useWorkspaceStore.setState({
+      workspace: null,
+      entriesByDir: {},
+      expandedDirs: {},
+      loadingDirs: {},
+      openTabs: [],
+      tabsByPath: {},
+      activeTabPath: null,
+      errorMessage: null,
+    });
+    await useWorkspaceStore.getState().setWorkspaceRoot("D:/mock-ws");
+  });
+
+  it("opens multiple tabs, preserves separate dirty drafts across switches, and saves cleanly", async () => {
+    const store = useWorkspaceStore.getState();
+    await store.openFile("a.ts");
+    await store.openFile("b.md");
+    await store.openFile("c.js");
+
+    expect(useWorkspaceStore.getState().openTabs).toEqual(["a.ts", "b.md", "c.js"]);
+    expect(useWorkspaceStore.getState().activeTabPath).toBe("c.js");
+
+    // Edit a.ts and b.md independently
+    useWorkspaceStore.getState().setActiveTab("a.ts");
+    useWorkspaceStore.getState().updateTabDraft("a.ts", "export const a = 99;\n");
+
+    useWorkspaceStore.getState().setActiveTab("b.md");
+    useWorkspaceStore.getState().updateTabDraft("b.md", "# Updated B\n");
+
+    // Switching back to a.ts without forceReload keeps its dirty buffer instead of re-reading disk
+    await useWorkspaceStore.getState().openFile("a.ts");
+    expect(useWorkspaceStore.getState().tabsByPath["a.ts"]?.isDirty).toBe(true);
+    expect(useWorkspaceStore.getState().tabsByPath["a.ts"]?.draftContent).toBe(
+      "export const a = 99;\n",
+    );
+    expect(useWorkspaceStore.getState().tabsByPath["b.md"]?.isDirty).toBe(true);
+    expect(useWorkspaceStore.getState().tabsByPath["c.js"]?.isDirty).toBe(false);
+
+    // Save active tab (a.ts)
+    await useWorkspaceStore.getState().saveTab();
+    expect(mockFiles["a.ts"]).toBe("export const a = 99;\n");
+    expect(useWorkspaceStore.getState().tabsByPath["a.ts"]?.isDirty).toBe(false);
+    expect(useWorkspaceStore.getState().tabsByPath["b.md"]?.isDirty).toBe(true);
+
+    // Save remaining dirty tabs via saveAllTabs
+    await useWorkspaceStore.getState().saveAllTabs();
+    expect(mockFiles["b.md"]).toBe("# Updated B\n");
+    expect(useWorkspaceStore.getState().tabsByPath["b.md"]?.isDirty).toBe(false);
+  });
+
+  it("guards dirty tabs on close and focuses adjacent tab when closing", async () => {
+    await useWorkspaceStore.getState().openFile("a.ts");
+    await useWorkspaceStore.getState().openFile("b.md");
+    await useWorkspaceStore.getState().openFile("c.js");
+
+    useWorkspaceStore.getState().updateTabDraft("b.md", "unsaved");
+    expect(useWorkspaceStore.getState().closeTab("b.md")).toBe(false);
+    expect(useWorkspaceStore.getState().openTabs).toEqual(["a.ts", "b.md", "c.js"]);
+
+    // Force close dirty b.md
+    expect(useWorkspaceStore.getState().closeTab("b.md", { force: true })).toBe(true);
+    expect(useWorkspaceStore.getState().openTabs).toEqual(["a.ts", "c.js"]);
+
+    // Close active tab c.js -> selects adjacent tab a.ts
+    useWorkspaceStore.getState().setActiveTab("c.js");
+    expect(useWorkspaceStore.getState().closeTab("c.js")).toBe(true);
+    expect(useWorkspaceStore.getState().activeTabPath).toBe("a.ts");
+  });
+
+  it("migrates open tabs on rename and marks dirty tabs deletedExternally on external unlink", async () => {
+    await useWorkspaceStore.getState().openFile("a.ts");
+    await useWorkspaceStore.getState().openFile("b.md");
+    useWorkspaceStore.getState().updateTabDraft("a.ts", "dirty draft");
+
+    await useWorkspaceStore.getState().renameEntry("a.ts", "a-renamed.ts");
+    expect(useWorkspaceStore.getState().openTabs).toEqual(["a-renamed.ts", "b.md"]);
+    expect(useWorkspaceStore.getState().tabsByPath["a-renamed.ts"]?.draftContent).toBe(
+      "dirty draft",
+    );
+
+    // External delete on clean b.md closes tab; external delete on dirty a-renamed.ts preserves it
+    useWorkspaceStore.getState().handleWatchEvent({
+      workspaceRoot: "D:/mock-ws",
+      kind: "unlink",
+      relPath: "b.md",
+      parentRelPath: "",
+    });
+    useWorkspaceStore.getState().handleWatchEvent({
+      workspaceRoot: "D:/mock-ws",
+      kind: "unlink",
+      relPath: "a-renamed.ts",
+      parentRelPath: "",
+    });
+
+    expect(useWorkspaceStore.getState().openTabs).toEqual(["a-renamed.ts"]);
+    expect(useWorkspaceStore.getState().tabsByPath["a-renamed.ts"]?.deletedExternally).toBe(true);
+  });
+});

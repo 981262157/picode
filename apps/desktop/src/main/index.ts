@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,11 +67,23 @@ async function runSmokeVerification(
     await win.webContents.executeJavaScript(`
       (async () => {
         const deadline = Date.now() + 5000;
-        while (!document.querySelector('[data-relpath="hello.ts"]') && Date.now() < deadline) {
+        while (
+          (!document.querySelector('[data-relpath="hello.ts"]') ||
+            !document.querySelector('[data-relpath="notes.md"]')) &&
+          Date.now() < deadline
+        ) {
           await new Promise((r) => setTimeout(r, 50));
         }
-        const itemBtn = document.querySelector('[data-relpath="hello.ts"] button');
-        if (itemBtn) itemBtn.click();
+
+        // Open hello.ts and notes.md as two separate tabs
+        document.querySelector('[data-relpath="hello.ts"] button')?.click();
+        while (!document.querySelector('[data-testid="editor-tab"][data-relpath="hello.ts"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        document.querySelector('[data-relpath="notes.md"] button')?.click();
+        while (!document.querySelector('[data-testid="editor-tab"][data-relpath="notes.md"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
         while (!document.querySelector(".monaco-editor") && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 50));
         }
@@ -81,23 +93,93 @@ async function runSmokeVerification(
     // Verify external file creation auto-refreshes the React FileTree via Chokidar IPC push
     writeFileSync(join(smokeWorkspace, "external-watch.ts"), "export const watched = 1;\n", "utf8");
 
-    const smokeResult = await win.webContents.executeJavaScript(`
+    const focusInfo = await win.webContents.executeJavaScript(`
       (async () => {
         const deadline = Date.now() + 5000;
         while (!document.querySelector('[data-relpath="external-watch.ts"]') && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 50));
         }
-        const ping = await window.picodeBridge.ping({ message: "slice1.1", sentAt: Date.now() });
+        // Switch back to hello.ts tab (CodeEditorPane calls editor.focus() automatically)
+        document.querySelector('[data-testid="editor-tab"][data-relpath="hello.ts"] button')?.click();
+        await new Promise((r) => setTimeout(r, 120));
+        const inputEl = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea");
+        if (inputEl instanceof HTMLElement) inputEl.focus();
+        return {
+          activeTag: document.activeElement?.tagName ?? null,
+          activeClass: document.activeElement?.className ?? null,
+        };
+      })()
+    `);
+
+    win.webContents.focus();
+    for (const ch of "// edited\n") {
+      if (ch === "\n") {
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "char", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+      } else {
+        win.webContents.sendInputEvent({ type: "char", keyCode: ch });
+      }
+    }
+
+    const smokeResult = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 5000;
+        const helloTab = () => document.querySelector('[data-testid="editor-tab"][data-relpath="hello.ts"]');
+        while (helloTab()?.getAttribute("data-dirty") !== "true" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const dirtyAfterEdit = helloTab()?.getAttribute("data-dirty") === "true";
+
+        // Switch to notes.md and back, verify dirty state persists across tab switch
+        document.querySelector('[data-testid="editor-tab"][data-relpath="notes.md"] button')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        document.querySelector('[data-testid="editor-tab"][data-relpath="hello.ts"] button')?.click();
+        await new Promise((r) => setTimeout(r, 50));
+        const dirtyAfterSwitch = helloTab()?.getAttribute("data-dirty") === "true";
+
+        // Save via Save button
+        const saveBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+          b.textContent?.includes("Save (Ctrl+S)"),
+        );
+        saveBtn?.click();
+        while (helloTab()?.getAttribute("data-dirty") !== "false" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+
+        const ping = await window.picodeBridge.ping({ message: "slice1.2", sentAt: Date.now() });
         const info = await window.picodeBridge.getRuntimeInfo();
+        const tabCount = document.querySelectorAll('[data-testid="editor-tab"]').length;
         const hasHello = Boolean(document.querySelector('[data-relpath="hello.ts"]'));
         const hasWatchedFile = Boolean(document.querySelector('[data-relpath="external-watch.ts"]'));
         const hasMonaco = Boolean(document.querySelector(".monaco-editor"));
-        return { ping, info, hasHello, hasWatchedFile, hasMonaco };
+        const cleanAfterSave = helloTab()?.getAttribute("data-dirty") === "false";
+        return {
+          ping,
+          info,
+          tabCount,
+          dirtyAfterEdit,
+          dirtyAfterSwitch,
+          cleanAfterSave,
+          hasHello,
+          hasWatchedFile,
+          hasMonaco,
+        };
       })()
     `);
-    console.log("ELECTRON_SMOKE_OK", JSON.stringify({ ...smokeResult, consoleErrors }));
+    const diskContent = readFileSync(join(smokeWorkspace, "hello.ts"), "utf8");
+    const diskSaved = diskContent.includes("// edited");
+    console.log(
+      "ELECTRON_SMOKE_OK",
+      JSON.stringify({ ...smokeResult, focusInfo, diskSaved, consoleErrors }),
+    );
     const ok =
       smokeResult.hasMonaco &&
+      smokeResult.tabCount === 2 &&
+      smokeResult.dirtyAfterEdit &&
+      smokeResult.dirtyAfterSwitch &&
+      smokeResult.cleanAfterSave &&
+      diskSaved &&
       smokeResult.hasHello &&
       smokeResult.hasWatchedFile &&
       smokeResult.info?.nodePtyReady === true &&
@@ -121,6 +203,7 @@ app.whenReady().then(async () => {
   if (isSmokeMode) {
     smokeWorkspace = mkdtempSync(join(tmpdir(), "picode-electron-smoke-"));
     writeFileSync(join(smokeWorkspace, "hello.ts"), "export const smoke = true;\n", "utf8");
+    writeFileSync(join(smokeWorkspace, "notes.md"), "# Smoke Notes\n", "utf8");
     await fsService.setWorkspaceRoot(smokeWorkspace);
     await fsService.waitForWatcherReady();
   }

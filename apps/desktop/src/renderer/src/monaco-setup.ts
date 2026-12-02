@@ -7,7 +7,7 @@ import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 
 let initialized = false;
 
-/** Configure Monaco Web Workers once for Vite + Electron renderer environments. */
+/** Configure Monaco Web Workers and TS/JS language service defaults once per renderer. */
 export function ensureMonacoSetup(): typeof monaco {
   if (!initialized) {
     self.MonacoEnvironment = {
@@ -21,6 +21,24 @@ export function ensureMonacoSetup(): typeof monaco {
         return new editorWorker();
       },
     };
+
+    const sharedCompilerOptions: monaco.typescript.CompilerOptions = {
+      target: monaco.typescript.ScriptTarget.ESNext,
+      module: monaco.typescript.ModuleKind.ESNext,
+      moduleResolution: monaco.typescript.ModuleResolutionKind.NodeJs,
+      jsx: monaco.typescript.JsxEmit.ReactJSX,
+      allowNonTsExtensions: true,
+      allowJs: true,
+      esModuleInterop: true,
+      strict: true,
+      noEmit: true,
+    };
+
+    monaco.typescript.typescriptDefaults.setCompilerOptions(sharedCompilerOptions);
+    monaco.typescript.javascriptDefaults.setCompilerOptions(sharedCompilerOptions);
+    monaco.typescript.typescriptDefaults.setEagerModelSync(true);
+    monaco.typescript.javascriptDefaults.setEagerModelSync(true);
+
     initialized = true;
   }
   return monaco;

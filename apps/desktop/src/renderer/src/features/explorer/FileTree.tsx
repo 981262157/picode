@@ -103,7 +103,7 @@ interface TreeNodeListProps {
 function TreeNodeList({ parentRelPath, depth, promptState, setPromptState }: TreeNodeListProps) {
   const entries = useWorkspaceStore((s) => s.entriesByDir[parentRelPath] ?? EMPTY_ENTRIES);
   const expandedDirs = useWorkspaceStore((s) => s.expandedDirs);
-  const activeRelPath = useWorkspaceStore((s) => s.activeFile?.relPath);
+  const activeRelPath = useWorkspaceStore((s) => s.activeTabPath);
   const toggleDir = useWorkspaceStore((s) => s.toggleDir);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const createEntry = useWorkspaceStore((s) => s.createEntry);
