@@ -49,7 +49,7 @@ function resolveRealAncestor(targetPath: string): string {
 export function resolveSafeWorkspacePath(
   workspaceRoot: string,
   rawRelPath: string,
-  options: { allowRoot?: boolean } = {},
+  options: { allowRoot?: boolean; rootIsCanonical?: boolean } = {},
 ): { absPath: string; relPath: string } {
   if (rawRelPath.includes("\0")) {
     throw new Error("Invalid path: null byte is not allowed");
@@ -76,7 +76,11 @@ export function resolveSafeWorkspacePath(
   }
 
   const absPath = resolve(workspaceRoot, ...segments);
-  const rootReal = existsSync(workspaceRoot) ? realpathSync(workspaceRoot) : workspaceRoot;
+  const rootReal = options.rootIsCanonical
+    ? workspaceRoot
+    : existsSync(workspaceRoot)
+      ? realpathSync(workspaceRoot)
+      : workspaceRoot;
   if (!isSameOrInside(rootReal, absPath)) {
     throw new Error(`Path escapes workspace root: ${rawRelPath}`);
   }
@@ -150,7 +154,10 @@ export class WorkspaceFsService {
 
   async listDir(relPath: string): Promise<ListDirResponse> {
     const root = this.requireWorkspaceRoot();
-    const target = resolveSafeWorkspacePath(root, relPath, { allowRoot: true });
+    const target = resolveSafeWorkspacePath(root, relPath, {
+      allowRoot: true,
+      rootIsCanonical: true,
+    });
     const dirents = await readdir(target.absPath, { withFileTypes: true });
 
     const entries: FsEntry[] = [];
@@ -184,7 +191,7 @@ export class WorkspaceFsService {
 
   async readFile(relPath: string): Promise<ReadFileResponse> {
     const root = this.requireWorkspaceRoot();
-    const target = resolveSafeWorkspacePath(root, relPath);
+    const target = resolveSafeWorkspacePath(root, relPath, { rootIsCanonical: true });
     const fileStat = await stat(target.absPath);
     if (!fileStat.isFile()) {
       throw new Error(`Target is not a file: ${relPath}`);
@@ -223,7 +230,7 @@ export class WorkspaceFsService {
 
   async writeFile(relPath: string, content: string): Promise<WriteFileResponse> {
     const root = this.requireWorkspaceRoot();
-    const target = resolveSafeWorkspacePath(root, relPath);
+    const target = resolveSafeWorkspacePath(root, relPath, { rootIsCanonical: true });
     await mkdir(dirname(target.absPath), { recursive: true });
     await writeFile(target.absPath, content, "utf8");
     const updatedStat = await stat(target.absPath);
@@ -235,7 +242,7 @@ export class WorkspaceFsService {
 
   async createEntry(req: CreateEntryRequest): Promise<void> {
     const root = this.requireWorkspaceRoot();
-    const target = resolveSafeWorkspacePath(root, req.relPath);
+    const target = resolveSafeWorkspacePath(root, req.relPath, { rootIsCanonical: true });
     if (existsSync(target.absPath)) {
       throw new Error(`Entry already exists: ${req.relPath}`);
     }
@@ -251,8 +258,8 @@ export class WorkspaceFsService {
 
   async renameEntry(req: RenameEntryRequest): Promise<void> {
     const root = this.requireWorkspaceRoot();
-    const source = resolveSafeWorkspacePath(root, req.fromRelPath);
-    const dest = resolveSafeWorkspacePath(root, req.toRelPath);
+    const source = resolveSafeWorkspacePath(root, req.fromRelPath, { rootIsCanonical: true });
+    const dest = resolveSafeWorkspacePath(root, req.toRelPath, { rootIsCanonical: true });
 
     if (!existsSync(source.absPath)) {
       throw new Error(`Source entry does not exist: ${req.fromRelPath}`);
@@ -267,7 +274,7 @@ export class WorkspaceFsService {
 
   async deleteEntry(req: DeleteEntryRequest): Promise<void> {
     const root = this.requireWorkspaceRoot();
-    const target = resolveSafeWorkspacePath(root, req.relPath);
+    const target = resolveSafeWorkspacePath(root, req.relPath, { rootIsCanonical: true });
     if (!existsSync(target.absPath)) {
       throw new Error(`Entry does not exist: ${req.relPath}`);
     }

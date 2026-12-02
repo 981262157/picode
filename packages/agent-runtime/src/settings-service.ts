@@ -191,11 +191,20 @@ export class SettingsCenterService {
     this.loadPreferencesFromDisk();
     await this.loadVaultFromDisk();
 
+    this.settingsManager = SettingsManager.create(this.cwd, this.agentDir);
+
+    const hasCustomModelsFile =
+      existsSync(this.modelsPath) && Object.keys(this.readModelsConfig().providers).length > 0;
+    if (!hasCustomModelsFile) {
+      // Fast path: create ModelRuntime once on clean startup instead of instantiating twice.
+      await this.rebuildModelRuntime(null);
+      this.builtInProviderIds = new Set(this.modelRuntime.getProviders().map((p) => p.id));
+      return;
+    }
+
     const baselineRuntime = await ModelRuntime.create({ refreshOnCreate: false });
     this.builtInProviderIds = new Set(baselineRuntime.getProviders().map((p) => p.id));
-
-    this.settingsManager = SettingsManager.create(this.cwd, this.agentDir);
-    await this.rebuildModelRuntime();
+    await this.rebuildModelRuntime(this.modelsPath);
   }
 
   private loadPreferencesFromDisk(): void {
@@ -267,8 +276,13 @@ export class SettingsCenterService {
     writeJsonFileSecure(this.modelsPath, config);
   }
 
-  private async rebuildModelRuntime(): Promise<void> {
-    const modelsPathToLoad = existsSync(this.modelsPath) ? this.modelsPath : null;
+  private async rebuildModelRuntime(overrideModelsPath?: string | null): Promise<void> {
+    const modelsPathToLoad =
+      overrideModelsPath !== undefined
+        ? overrideModelsPath
+        : existsSync(this.modelsPath)
+          ? this.modelsPath
+          : null;
     this.modelRuntime = await ModelRuntime.create({
       authPath: this.authPath,
       modelsPath: modelsPathToLoad,

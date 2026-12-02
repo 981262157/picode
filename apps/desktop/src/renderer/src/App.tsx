@@ -1,15 +1,22 @@
 import type { RuntimeInfo } from "@picode/protocol";
-import { useEffect, useState } from "react";
-import { CodeEditorPane } from "./features/editor/CodeEditorPane";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { FileTree } from "./features/explorer/FileTree";
-import { OnboardingModal } from "./features/settings/OnboardingModal";
-import { SettingsModal } from "./features/settings/SettingsModal";
 import { BottomPanel } from "./features/workbench/BottomPanel";
 import { StatusBar } from "./features/workbench/StatusBar";
 import { TitleBar } from "./features/workbench/TitleBar";
 import { useI18n } from "./i18n";
 import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
+
+const CodeEditorPane = lazy(() =>
+  import("./features/editor/CodeEditorPane").then((m) => ({ default: m.CodeEditorPane })),
+);
+const SettingsModal = lazy(() =>
+  import("./features/settings/SettingsModal").then((m) => ({ default: m.SettingsModal })),
+);
+const OnboardingModal = lazy(() =>
+  import("./features/settings/OnboardingModal").then((m) => ({ default: m.OnboardingModal })),
+);
 
 export function App() {
   const t = useI18n();
@@ -21,6 +28,9 @@ export function App() {
   const clearError = useWorkspaceStore((s) => s.clearError);
   const hydrateCurrentWorkspace = useWorkspaceStore((s) => s.hydrateCurrentWorkspace);
   const handleWatchEvent = useWorkspaceStore((s) => s.handleWatchEvent);
+
+  const settings = useSettingsStore((s) => s.settings);
+  const settingsOpen = useSettingsStore((s) => s.settingsOpen);
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
 
   useEffect(() => {
@@ -73,6 +83,7 @@ export function App() {
   }, [handleWatchEvent, hydrateCurrentWorkspace, hydrateSettings]);
 
   const activeError = fsError ?? ipcError;
+  const showOnboarding = Boolean(settings?.needsOnboarding && !settingsOpen);
 
   return (
     <div className="flex h-screen w-screen flex-col bg-[var(--pc-bg-editor)] text-[var(--pc-text)]">
@@ -99,15 +110,26 @@ export function App() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1">
-            <CodeEditorPane />
+            <Suspense fallback={<div className="flex-1 bg-[var(--pc-bg-editor)]" />}>
+              <CodeEditorPane />
+            </Suspense>
           </div>
           <BottomPanel />
         </div>
       </div>
 
       <StatusBar runtimeInfo={runtimeInfo} />
-      <SettingsModal />
-      <OnboardingModal />
+
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal />
+        </Suspense>
+      )}
+      {showOnboarding && (
+        <Suspense fallback={null}>
+          <OnboardingModal />
+        </Suspense>
+      )}
     </div>
   );
 }

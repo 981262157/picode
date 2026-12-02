@@ -494,14 +494,18 @@ app.whenReady().then(async () => {
     await fsService.waitForWatcherReady();
   }
 
-  const credentialsStore = await DesktopCredentialsStore.create({
+  const initialTheme = DesktopCredentialsStore.readThemeHint(smokeAgentDir);
+  const credentialsStorePromise = DesktopCredentialsStore.create({
     agentDir: smokeAgentDir,
     cwd: smokeWorkspace,
   });
 
-  registerIpcHandlers(fsService, ptyManager, credentialsStore);
+  registerIpcHandlers(fsService, ptyManager, credentialsStorePromise, { liveProbe: isSmokeMode });
 
-  const { win, consoleErrors } = await createMainWindow(credentialsStore.getUiTheme());
+  const [{ win, consoleErrors }] = await Promise.all([
+    createMainWindow(initialTheme),
+    credentialsStorePromise,
+  ]);
 
   if (isSmokeMode && smokeWorkspace && smokeAgentDir) {
     await runSmokeVerification(win, consoleErrors, smokeWorkspace, smokeAgentDir);

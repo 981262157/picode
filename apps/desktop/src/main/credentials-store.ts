@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type SecretEncryptor, SettingsCenterService } from "@picode/agent-runtime";
 import type {
@@ -31,6 +32,19 @@ export class DesktopCredentialsStore {
 
   private constructor(service: SettingsCenterService) {
     this.service = service;
+  }
+
+  /** Fast synchronous read of the UI theme hint so BrowserWindow paints with the right palette immediately. */
+  static readThemeHint(agentDir?: string): UiTheme {
+    try {
+      const targetDir = agentDir ?? join(app.getPath("userData"), "pi-agent");
+      const prefsPath = join(targetDir, "picode-preferences.json");
+      if (!existsSync(prefsPath)) return "dark";
+      const parsed = JSON.parse(readFileSync(prefsPath, "utf8")) as { theme?: unknown };
+      return parsed.theme === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
   }
 
   static async create(options?: {

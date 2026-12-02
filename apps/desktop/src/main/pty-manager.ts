@@ -9,11 +9,16 @@ import type {
 } from "@picode/protocol";
 import * as pty from "node-pty";
 
+const DATA_BATCH_WINDOW_MS = 8;
+const DATA_BATCH_FLUSH_CHARS = 32 * 1024;
+
 interface ActiveTerminal {
   id: string;
   proc: pty.IPty;
   shell: string;
   cwd: string;
+  pendingData: string;
+  flushTimer: NodeJS.Timeout | null;
 }
 
 export interface PtyManagerOptions {
@@ -21,17 +26,22 @@ export interface PtyManagerOptions {
   onExit?: (event: TerminalExitEvent) => void;
 }
 
+let cachedShell: { file: string; args: string[]; label: string } | null = null;
+
 function resolveShell(): { file: string; args: string[]; label: string } {
+  if (cachedShell) return cachedShell;
+
   if (process.platform === "win32") {
     const pwshPath = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
-    if (existsSync(pwshPath)) {
-      return { file: pwshPath, args: ["-NoLogo"], label: "pwsh" };
-    }
-    return { file: "powershell.exe", args: ["-NoLogo"], label: "powershell" };
+    cachedShell = existsSync(pwshPath)
+      ? { file: pwshPath, args: ["-NoLogo"], label: "pwsh" }
+      : { file: "powershell.exe", args: ["-NoLogo"], label: "powershell" };
+    return cachedShell;
   }
 
   const posixShell = process.env.SHELL || "/bin/bash";
-  return { file: posixShell, args: [], label: basename(posixShell) };
+  cachedShell = { file: posixShell, args: [], label: basename(posixShell) };
+  return cachedShell;
 }
 
 function resolveWorkingDirectory(requestedCwd?: string, fallbackCwd?: string): string {
@@ -71,6 +81,20 @@ export class PtyManager {
     this.onExit = options.onExit;
   }
 
+  private flushData(id: string): void {
+    const term = this.terminals.get(id);
+    if (!term) return;
+    if (term.flushTimer) {
+      clearTimeout(term.flushTimer);
+      term.flushTimer = null;
+    }
+    if (term.pendingData.length === 0) return;
+
+    const payload = term.pendingData;
+    term.pendingData = "";
+    this.onData?.({ id, data: payload });
+  }
+
   create(req: CreateTerminalRequest, fallbackCwd?: string): TerminalInfo {
     const id = `term-${this.nextId++}`;
     const { file, args, label } = resolveShell();
@@ -86,14 +110,33 @@ export class PtyManager {
       env: buildPtyEnv(),
     });
 
-    const entry: ActiveTerminal = { id, proc, shell: label, cwd };
+    const entry: ActiveTerminal = {
+      id,
+      proc,
+      shell: label,
+      cwd,
+      pendingData: "",
+      flushTimer: null,
+    };
     this.terminals.set(id, entry);
 
     proc.onData((data) => {
-      this.onData?.({ id, data });
+      const current = this.terminals.get(id);
+      if (!current) return;
+      current.pendingData += data;
+      if (current.pendingData.length >= DATA_BATCH_FLUSH_CHARS) {
+        this.flushData(id);
+        return;
+      }
+      if (!current.flushTimer) {
+        current.flushTimer = setTimeout(() => {
+          this.flushData(id);
+        }, DATA_BATCH_WINDOW_MS);
+      }
     });
 
     proc.onExit(({ exitCode, signal }) => {
+      this.flushData(id);
       this.terminals.delete(id);
       this.onExit?.({ id, exitCode, signal });
     });
@@ -118,6 +161,11 @@ export class PtyManager {
   kill(id: string): void {
     const term = this.terminals.get(id);
     if (!term) return;
+    if (term.flushTimer) {
+      clearTimeout(term.flushTimer);
+      term.flushTimer = null;
+    }
+    term.pendingData = "";
     this.terminals.delete(id);
     try {
       term.proc.kill();

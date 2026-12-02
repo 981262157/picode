@@ -4,15 +4,28 @@ import { dirname, join } from "node:path";
 
 const pkgRequire = createRequire(import.meta.url);
 
+export interface RuntimeProbeOptions {
+  /** Execute a live child spawn / SQLite query (used in smoke/diagnostic mode, skipped on fast interactive startup). */
+  liveExecution?: boolean;
+}
+
 /**
- * Probe `node-pty` availability inside Electron Main without leaking long-lived shells.
+ * Verify `node-pty` availability inside Electron Main.
+ * On normal interactive startup, verifies native module loading without spawning an idle `cmd.exe`.
  */
-export async function probeNodePty(): Promise<{ ready: boolean; error?: string }> {
+export async function probeNodePty(
+  options: RuntimeProbeOptions = {},
+): Promise<{ ready: boolean; error?: string }> {
   try {
     const pty = (await import("node-pty")) as typeof import("node-pty");
     if (typeof pty.spawn !== "function") {
       return { ready: false, error: "node-pty spawn function missing" };
     }
+
+    if (!options.liveExecution) {
+      return { ready: true };
+    }
+
     const shell = process.platform === "win32" ? "cmd.exe" : "/bin/sh";
     const args = process.platform === "win32" ? ["/c", "echo", "pty_ok"] : ["-c", "echo pty_ok"];
     const proc = pty.spawn(shell, args, {
@@ -52,14 +65,21 @@ export async function probeNodePty(): Promise<{ ready: boolean; error?: string }
 }
 
 /**
- * Probe WASM SQLite (`sql.js`) initialization and query execution inside Electron Main.
+ * Verify WASM SQLite (`sql.js`) availability inside Electron Main.
+ * On normal interactive startup, checks WASM asset presence & module import without blocking boot on `SELECT 1+1`.
  */
-export async function probeWasmSqlite(): Promise<{ ready: boolean; error?: string }> {
+export async function probeWasmSqlite(
+  options: RuntimeProbeOptions = {},
+): Promise<{ ready: boolean; error?: string }> {
   try {
     const initSqlJs = (await import("sql.js")).default;
     const wasmPath = pkgRequire.resolve("sql.js/dist/sql-wasm.wasm");
     if (!existsSync(wasmPath)) {
       return { ready: false, error: `Missing sql-wasm.wasm at ${wasmPath}` };
+    }
+
+    if (!options.liveExecution) {
+      return { ready: typeof initSqlJs === "function" };
     }
 
     const sqlDistDir = dirname(wasmPath);

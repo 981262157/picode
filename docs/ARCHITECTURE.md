@@ -382,3 +382,32 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
    - Trace 数据库优先使用 **WASM 版 SQLite（`sql.js` / `@sqlite.org/sqlite-wasm`）**，免除数据库原生编译；`node-pty` 同时保留一层基于 `child_process` 的只读命令通道做兜底。
 5. **Windows 路径与编码规范**：LSP 标准协议使用 `file:///d:/...` 格式 URI 且对大小写/斜杠敏感，须在 `protocol` 或基础工具中封装统一的 `normalizePath` / `pathToFileUri` 转换器。
 6. **Monaco Worker 与打包路径**：在 `electron-vite` 中显式配置 Monaco Web Worker 的静态资源解析与 `MonacoEnvironment.getWorker`，避免开发环境正常、打包为生产 `.exe` 后 Worker 报错 404 导致语法校验失效。
+
+---
+
+## 9. 性能架构与 Electron 优化规范（对照 Electron Performance Checklist）
+
+结合 [Electron 官方性能指南](https://www.electronjs.org/zh/docs/latest/tutorial/performance)，针对 Pi-Code（Electron + Monaco + xterm.js + Node/Pi SDK + LSP）制定以下硬性性能约束与分层优化策略：
+
+1. **冷启动流水线与并发初始化（避免过早加载与串行阻塞）**：
+   - **窗口与重模块并发启动**：主进程在 `app.whenReady()` 后先以极轻量同步读取拿到首屏 `theme`（`picode-preferences.json`）并立刻 `createMainWindow()` 启动渲染进程首帧加载，同时并发初始化 `ModelRuntime`、`SettingsManager` 与本地加密密钥库（IPC Handler 通过 Promise 等待就绪），避免重度运行时阻塞窗口创建。
+   - **消除重复初始化与启动期重探针**：`SettingsCenterService` 启动时避免重复实例化 `ModelRuntime`；非诊断/非 `--smoke-exit` 模式下跳过启动期额外 `cmd.exe` 子进程与闲置 WASM SQLite 全量实例探测。
+   - **重模块按需懒加载**：`node-pty`、LSP 子进程管理器、RIPGREP/Tree-sitter 索引器、`sql.js` Telemetry 等高开销模块不在首屏无关路径上提前实例化。
+
+2. **渲染进程代码分割（Code Splitting）与首帧轻量化**：
+   - **路由/面板级 `React.lazy` 懒加载**：`SettingsModal`、`OnboardingModal` 等按需交互浮层仅在激活态时才加载和挂载，零闲置解析成本；`CodeEditorPane`（Monaco）与 `TerminalView`（`@xterm/xterm`）通过动态分包异步加载，让工作台外框（TitleBar + FileTree）优先出图。
+   - **构建产物分包（Vite `manualChunks`）**：将体积较大的 `monaco-editor`、`@xterm/xterm` 与基础 `react/zustand/lucide` 拆分为独立 Chunk，配合 Electron/Chromium V8 Bytecode Caching，缩短冷启动 JS 解析耗时。
+   - **拒绝冗余 Polyfill**：Electron 45 / Chromium 156 已原生支持现代 ES / DOM API，禁止引入 `core-js`、`regenerator-runtime` 等臃肿 Polyfill。
+
+3. **主进程与渲染进程反阻塞（UI 线程零重算）**：
+   - **禁止主进程长同步操作**：热路径（如工作区 `readFile` / `listDir` / `writeFile`）在 `setWorkspaceRoot` 时缓存规范化根路径 `canonicalRootReal`，消除每次文件调用的重复 `realpathSync` 系统调用；文件树严格采用按目录展开懒加载，且默认跳过 `node_modules` / `.git` / `dist` 等大目录。
+   - **重型分析独立隔离**：Phase 2/3 引入的 `cli-checker`（`tsc --noEmit` / `eslint`）、`typescript-language-server`、`repo-indexer` 及 WASM SQLite 批量写入，必须运行在独立子进程、`Worker Thread` 或 Electron `utilityProcess` 中，严禁在 Electron 主进程/UI 线程做大体积 AST 或 JSON 同步解析。
+   - **绝不使用同步 IPC**：严禁使用 `ipcRenderer.sendSync`，前后端全部采用异步 `ipcRenderer.invoke` 与事件订阅。
+
+4. **高频 IPC 节流与合并（Backpressure & Batching）**：
+   - **ConPTY 输出微批处理**：`PtyManager` 对 `node-pty` 高频 `onData` 流按 `8ms` 窗口或 `32KB` 阈值合并后再发送 `TERMINAL_DATA` IPC，避免高输出命令（如 `npm install`、`dir /s`、测试日志）打满 IPC 与渲染帧预算。
+   - **Chokidar 文件监听去抖合并**：渲染侧按 `parentRelPath` 做 `120ms` 节流合并目录刷新，防止 `git checkout` 等批量文件变更风暴引发频繁 IPC 重绘。
+
+5. **后续 Phase 性能基线与量化回归**：
+   - 保持每阶段构建体积监控（主壳入口 Chunk 目标 `< 500 KB`，重编辑器与终端核心库独立异步分包）。
+   - 在打包阶段验证 Electron `asar` 与 Chromium V8 Code Cache 行为，持续在 Smoke / 启动基准中校验冷启动到首屏就绪时间与 `consoleErrors === 0`。

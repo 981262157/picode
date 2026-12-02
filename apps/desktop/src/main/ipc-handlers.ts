@@ -30,11 +30,14 @@ import { probeNodePty, probeWasmSqlite } from "./runtime-checks.js";
 
 let pendingRuntimeInfo: Promise<RuntimeInfo> | undefined;
 
-function collectRuntimeInfo(): Promise<RuntimeInfo> {
+function collectRuntimeInfo(liveProbe = false): Promise<RuntimeInfo> {
   if (pendingRuntimeInfo) return pendingRuntimeInfo;
 
   pendingRuntimeInfo = (async () => {
-    const [ptyResult, sqliteResult] = await Promise.all([probeNodePty(), probeWasmSqlite()]);
+    const [ptyResult, sqliteResult] = await Promise.all([
+      probeNodePty({ liveExecution: liveProbe }),
+      probeWasmSqlite({ liveExecution: liveProbe }),
+    ]);
     if (!ptyResult.ready) {
       console.warn("[runtime-check] node-pty not ready:", ptyResult.error);
     }
@@ -64,7 +67,8 @@ function collectRuntimeInfo(): Promise<RuntimeInfo> {
 export function registerIpcHandlers(
   fsService: WorkspaceFsService,
   ptyManager: PtyManager,
-  credentialsStore: DesktopCredentialsStore,
+  credentialsStorePromise: Promise<DesktopCredentialsStore>,
+  options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
     const req = parseSchema(PingRequestSchema, rawPayload, "PingRequest");
@@ -80,7 +84,7 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.SYSTEM_RUNTIME_INFO, async () => {
-    return collectRuntimeInfo();
+    return collectRuntimeInfo(options.liveProbe);
   });
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_OPEN_DIALOG, async (event) => {
@@ -102,6 +106,7 @@ export function registerIpcHandlers(
     }
 
     const workspace = await fsService.setWorkspaceRoot(result.filePaths[0]);
+    const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
     return parseSchema(
       OpenWorkspaceDialogResultSchema,
@@ -113,6 +118,7 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_SET_ROOT, async (_event, rawPayload: unknown) => {
     const req = parseSchema(SetWorkspaceRootRequestSchema, rawPayload, "SetWorkspaceRootRequest");
     const workspace = await fsService.setWorkspaceRoot(req.rootPath);
+    const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
     return workspace;
   });
@@ -172,39 +178,44 @@ export function registerIpcHandlers(
     ptyManager.kill(req.id);
   });
 
-  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_STATE, () => {
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_GET_STATE, async () => {
+    const credentialsStore = await credentialsStorePromise;
     return credentialsStore.getState();
   });
 
-  ipcMain.handle(IPC_CHANNELS.SETTINGS_SAVE_PROVIDER, (_event, rawPayload: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_SAVE_PROVIDER, async (_event, rawPayload: unknown) => {
     const req = parseSchema(
       SaveProviderConfigRequestSchema,
       rawPayload,
       "SaveProviderConfigRequest",
     );
+    const credentialsStore = await credentialsStorePromise;
     return credentialsStore.saveProviderConfig(req);
   });
 
-  ipcMain.handle(IPC_CHANNELS.SETTINGS_DELETE_PROVIDER, (_event, rawPayload: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_DELETE_PROVIDER, async (_event, rawPayload: unknown) => {
     const req = parseSchema(
       DeleteCustomProviderRequestSchema,
       rawPayload,
       "DeleteCustomProviderRequest",
     );
+    const credentialsStore = await credentialsStorePromise;
     return credentialsStore.deleteCustomProvider(req);
   });
 
-  ipcMain.handle(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, (_event, rawPayload: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_TEST_CONNECTION, async (_event, rawPayload: unknown) => {
     const req = parseSchema(
       TestProviderConnectionRequestSchema,
       rawPayload,
       "TestProviderConnectionRequest",
     );
+    const credentialsStore = await credentialsStorePromise;
     return credentialsStore.testConnection(req);
   });
 
-  ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_event, rawPayload: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, async (_event, rawPayload: unknown) => {
     const req = parseSchema(UpdateSettingsRequestSchema, rawPayload, "UpdateSettingsRequest");
+    const credentialsStore = await credentialsStorePromise;
     return credentialsStore.updateSettings(req);
   });
 }

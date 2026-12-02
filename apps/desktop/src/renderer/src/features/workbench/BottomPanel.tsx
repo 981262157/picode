@@ -1,10 +1,16 @@
 import type { TerminalInfo } from "@picode/protocol";
 import { Eraser, RotateCw, Trash2, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { useWorkspaceStore } from "../../stores/workspace-store";
-import { ProblemsView } from "../terminal/ProblemsView";
-import { TerminalView, type TerminalViewHandle } from "../terminal/TerminalView";
+import type { TerminalViewHandle } from "../terminal/TerminalView";
+
+const TerminalView = lazy(() =>
+  import("../terminal/TerminalView").then((m) => ({ default: m.TerminalView })),
+);
+const ProblemsView = lazy(() =>
+  import("../terminal/ProblemsView").then((m) => ({ default: m.ProblemsView })),
+);
 
 export function BottomPanel() {
   const t = useI18n();
@@ -151,12 +157,14 @@ export function BottomPanel() {
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <TerminalView
-          ref={terminalRef}
-          visible={bottomPanelTab === "terminal"}
-          onStatusChange={handleStatusChange}
-        />
-        {bottomPanelTab === "problems" && <ProblemsView />}
+        <Suspense fallback={null}>
+          <TerminalView
+            ref={terminalRef}
+            visible={bottomPanelTab === "terminal"}
+            onStatusChange={handleStatusChange}
+          />
+          {bottomPanelTab === "problems" && <ProblemsView />}
+        </Suspense>
       </div>
     </section>
   );
