@@ -218,6 +218,28 @@ export const enMessages = {
     diffReviewTitle: "Diff Review",
     backToEditor: "Back to Editor",
   },
+  runner: {
+    run: "Run",
+    stop: "Stop",
+    runActiveFile: "Run Active File",
+    runTooltip: "Run Active File (F5 / Ctrl+F5)",
+    stopTooltip: "Stop Running Process (Shift+F5)",
+    moreActions: "More Run Options",
+    projectScripts: "Project Scripts (package.json)",
+    noScripts: "No scripts found in package.json.",
+    noActiveFile: "Open a file to run.",
+    binaryDisabled: "Binary files cannot be run directly.",
+    tooLargeDisabled: "Large files over the editor limit cannot be run directly.",
+    unsupportedExtension: (ext: string) =>
+      `Direct run is not supported for ${ext || "this file type"}.`,
+    shellTab: "Shell",
+    runTab: "Run",
+    running: "Running",
+    exitedBadge: (code: number) => `Exit ${code}`,
+    exitedBanner: (code: number) => `Run exited with code ${code}`,
+    clearOutput: "Clear Run Output",
+    rerun: "Rerun",
+  },
 } as const;
 
 type WidenMessageLeaf<T> = T extends (...args: infer Args) => string

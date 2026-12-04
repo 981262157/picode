@@ -22,6 +22,7 @@ import type {
   LspHoverResult,
   RunProjectCheckRequest,
 } from "./lsp.js";
+import type { GetRunOptionsResponse, StartRunRequest, StartRunResponse } from "./runner.js";
 import type {
   DeleteCustomProviderRequest,
   SaveProviderConfigRequest,
@@ -101,6 +102,8 @@ export const IPC_CHANNELS = {
   LSP_DEFINITION: "picode:lsp:definition",
   LSP_HOVER: "picode:lsp:hover",
   LSP_COMPLETION: "picode:lsp:completion",
+  RUNNER_GET_OPTIONS: "picode:runner:getOptions",
+  RUNNER_START: "picode:runner:start",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -183,6 +186,8 @@ export interface PicodeBridge {
   lspDefinition: (req: LspDocumentPositionRequest) => Promise<LspDefinitionResult>;
   lspHover: (req: LspDocumentPositionRequest) => Promise<LspHoverResult | null>;
   lspCompletion: (req: LspCompletionRequest) => Promise<LspCompletionResult>;
+  getRunOptions: () => Promise<GetRunOptionsResponse>;
+  startRun: (req: StartRunRequest) => Promise<StartRunResponse>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

@@ -11,6 +11,7 @@ import {
   DiagnosticsSnapshotSchema,
   FsWatchEventSchema,
   fileUriToPath,
+  GetRunOptionsResponseSchema,
   isSameNormalizedPath,
   ListDirResponseSchema,
   LspCompletionResultSchema,
@@ -29,6 +30,8 @@ import {
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
   SettingsStateSchema,
+  StartRunRequestSchema,
+  StartRunResponseSchema,
   TerminalDataEventSchema,
   TerminalExitEventSchema,
   TestProviderConnectionResultSchema,
@@ -392,6 +395,42 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         snapshot,
         restoredPaths: ["src/a.ts"],
         deletedPaths: ["src/b.ts"],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates runner options and start run schemas", () => {
+    expect(
+      validateSchema(GetRunOptionsResponseSchema, {
+        hasWorkspace: true,
+        packageManager: "npm",
+        scripts: [
+          { name: "dev", command: "vite" },
+          { name: "test", command: "vitest run" },
+        ],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(StartRunRequestSchema, {
+        mode: "file",
+        relPath: "src/index.ts",
+        cols: 100,
+        rows: 24,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(StartRunRequestSchema, {
+        mode: "invalid",
+        cols: 80,
+        rows: 24,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateSchema(StartRunResponseSchema, {
+        started: true,
+        label: "src/index.ts",
+        commandLine: "& 'node' 'src/index.ts'",
+        terminalInfo: { id: "run-2", shell: "run", cwd: "D:/vscode/picode" },
       }).ok,
     ).toBe(true);
   });

@@ -11,6 +11,7 @@ import { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 import { PtyManager } from "./pty-manager.js";
+import { DesktopRunService } from "./run-service.js";
 import { DesktopRuntimeBridge } from "./runtime-bridge.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
@@ -960,6 +961,163 @@ async function runSmokeVerification(
     const existingAfterRollback = readFileSync(join(smokeWorkspace, "existing-s24.ts"), "utf8");
     const createdRemovedAfterRollback = !existsSync(join(smokeWorkspace, "created-s24.ts"));
 
+    // Verify Slice 2.5: Editor Run Triangle (unsupported guard, auto-save dirty .ts, Stop long run, package.json scripts)
+    writeFileSync(
+      join(smokeWorkspace, "run-smoke.ts"),
+      'let tag: number = 10;\nconsole.log("RUN_CODE_" + tag);\n',
+      "utf8",
+    );
+    writeFileSync(
+      join(smokeWorkspace, "run-long.js"),
+      'console.log("LONG_TICK_OK"); setInterval(() => { console.log("TICK"); }, 200);\n',
+      "utf8",
+    );
+    writeFileSync(
+      join(smokeWorkspace, "package.json"),
+      JSON.stringify({
+        name: "smoke-runner",
+        scripts: {
+          "smoke-echo": "node -e \"console.log('PKG_SCRIPT_OK')\"",
+        },
+      }),
+      "utf8",
+    );
+
+    const runnerSetup = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        while (
+          (!document.querySelector('[data-relpath="run-smoke.ts"]') ||
+            !document.querySelector('[data-relpath="run-long.js"]')) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        // 1) Check Run button is disabled on non-runnable markdown tab
+        document.querySelector('[data-testid="file-tree-item"][data-relpath="notes.md"] button')?.click();
+        while (
+          !document.querySelector('[data-testid="editor-tab"][data-relpath="notes.md"] [role="tab"][aria-selected="true"]') &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const runBtnOnMd = document.querySelector('[data-testid="run-active-btn"]');
+        const disabledOnMarkdown = runBtnOnMd instanceof HTMLButtonElement && runBtnOnMd.disabled;
+
+        // 2) Open run-smoke.ts and focus editor for dirty-before-run test
+        document.querySelector('[data-testid="file-tree-item"][data-relpath="run-smoke.ts"] button')?.click();
+        while (
+          !document.querySelector('[data-testid="editor-tab"][data-relpath="run-smoke.ts"] [role="tab"][aria-selected="true"]') &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await new Promise((r) => setTimeout(r, 120));
+        const inputEl = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea");
+        if (inputEl instanceof HTMLElement) inputEl.focus();
+        await new Promise((r) => setTimeout(r, 60));
+        return {
+          disabledOnMarkdown,
+          hasRunSmokeTab: Boolean(document.querySelector('[data-testid="editor-tab"][data-relpath="run-smoke.ts"]')),
+        };
+      })()
+    `);
+
+    win.webContents.focus();
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Home", modifiers: ["control"] });
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Home", modifiers: ["control"] });
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Down" });
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Down" });
+    for (const ch of "tag = 99;\n") {
+      if (ch === "\n") {
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "char", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+      } else {
+        win.webContents.sendInputEvent({ type: "char", keyCode: ch });
+      }
+    }
+
+    const runnerSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 12000;
+        const runTabEl = () => document.querySelector('[data-testid="editor-tab"][data-relpath="run-smoke.ts"]');
+        while (runTabEl()?.getAttribute("data-dirty") !== "true" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const dirtyBeforeRun = runTabEl()?.getAttribute("data-dirty") === "true";
+
+        // Trigger Run Active File (must auto-save before execution)
+        document.querySelector('[data-testid="run-active-btn"]')?.click();
+        while (
+          (runTabEl()?.getAttribute("data-dirty") !== "false" ||
+            !(document.querySelector('[data-testid="run-terminal-container"] .xterm-rows')?.textContent ?? "").includes("RUN_CODE_99") ||
+            document.querySelector('[data-testid="run-exit-badge"]')?.getAttribute("data-exit-code") !== "0") &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        const savedBeforeRun = runTabEl()?.getAttribute("data-dirty") === "false";
+        const tsOutputOk = (document.querySelector('[data-testid="run-terminal-container"] .xterm-rows')?.textContent ?? "").includes("RUN_CODE_99");
+        const tsExitZero = document.querySelector('[data-testid="run-exit-badge"]')?.getAttribute("data-exit-code") === "0";
+
+        // Test long-running file -> Stop button state -> Stop terminates cleanly
+        document.querySelector('[data-testid="file-tree-item"][data-relpath="run-long.js"] button')?.click();
+        while (
+          !document.querySelector('[data-testid="editor-tab"][data-relpath="run-long.js"] [role="tab"][aria-selected="true"]') &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        document.querySelector('[data-testid="run-active-btn"]')?.click();
+        while (
+          (document.querySelector('[data-testid="run-active-btn"]')?.getAttribute("data-running") !== "true" ||
+            !(document.querySelector('[data-testid="run-terminal-container"] .xterm-rows')?.textContent ?? "").includes("LONG_TICK_OK")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const toggledToStop = document.querySelector('[data-testid="run-active-btn"]')?.getAttribute("data-running") === "true";
+        document.querySelector('[data-testid="run-active-btn"]')?.click();
+        const stopDeadline = Date.now() + 6000;
+        while (document.querySelector('[data-testid="run-active-btn"]')?.getAttribute("data-running") !== "false" && Date.now() < stopDeadline) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        const stoppedCleanly = document.querySelector('[data-testid="run-active-btn"]')?.getAttribute("data-running") === "false";
+
+        // Test package.json script dropdown execution
+        const pkgDeadline = Date.now() + 12000;
+        document.querySelector('[data-testid="run-menu-btn"]')?.click();
+        while (!document.querySelector('[data-testid="run-script-item"][data-script="smoke-echo"]') && Date.now() < pkgDeadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const sawPkgScript = Boolean(document.querySelector('[data-testid="run-script-item"][data-script="smoke-echo"]'));
+        document.querySelector('[data-testid="run-script-item"][data-script="smoke-echo"]')?.click();
+        while (
+          (!(document.querySelector('[data-testid="run-terminal-container"] .xterm-rows')?.textContent ?? "").includes("PKG_SCRIPT_OK") ||
+            document.querySelector('[data-testid="run-exit-badge"]')?.getAttribute("data-exit-code") !== "0") &&
+          Date.now() < pkgDeadline
+        ) {
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        const pkgScriptOutputOk = (document.querySelector('[data-testid="run-terminal-container"] .xterm-rows')?.textContent ?? "").includes("PKG_SCRIPT_OK");
+        const pkgScriptExitZero = document.querySelector('[data-testid="run-exit-badge"]')?.getAttribute("data-exit-code") === "0";
+
+        return {
+          dirtyBeforeRun,
+          savedBeforeRun,
+          tsOutputOk,
+          tsExitZero,
+          toggledToStop,
+          stoppedCleanly,
+          sawPkgScript,
+          pkgScriptOutputOk,
+          pkgScriptExitZero,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -978,6 +1136,10 @@ async function runSmokeVerification(
           ...safetyAndDiffSmoke,
           existingAfterRollback,
           createdRemovedAfterRollback,
+        },
+        runnerSmoke: {
+          ...runnerSetup,
+          ...runnerSmoke,
         },
         restoredOpenAiMask,
         focusInfo,
@@ -1043,6 +1205,17 @@ async function runSmokeVerification(
       safetyAndDiffSmoke.rolledBackStatuses &&
       existingAfterRollback === "export const val = 1;\n" &&
       createdRemovedAfterRollback &&
+      runnerSetup.disabledOnMarkdown &&
+      runnerSetup.hasRunSmokeTab &&
+      runnerSmoke.dirtyBeforeRun &&
+      runnerSmoke.savedBeforeRun &&
+      runnerSmoke.tsOutputOk &&
+      runnerSmoke.tsExitZero &&
+      runnerSmoke.toggledToStop &&
+      runnerSmoke.stoppedCleanly &&
+      runnerSmoke.sawPkgScript &&
+      runnerSmoke.pkgScriptOutputOk &&
+      runnerSmoke.pkgScriptExitZero &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -1173,6 +1346,8 @@ app.whenReady().then(async () => {
     },
   });
 
+  const runService = new DesktopRunService(fsService, ptyManager);
+
   registerIpcHandlers(
     fsService,
     ptyManager,
@@ -1180,6 +1355,7 @@ app.whenReady().then(async () => {
     activeRuntimeBridge,
     activeDiagnosticsService,
     checkpointStore,
+    runService,
     {
       liveProbe: isSmokeMode,
     },

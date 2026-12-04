@@ -6,6 +6,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 
 import { getMessages } from "../../i18n";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
+import { attachTerminalKeyPolicy, getXtermTheme } from "./terminal-shared";
 
 export interface TerminalViewHandle {
   clear: () => void;
@@ -18,54 +19,6 @@ interface TerminalViewProps {
   visible: boolean;
   onStatusChange: (status: { info: TerminalInfo | null; exitedCode: number | null }) => void;
 }
-
-const VSCODE_DARK_TERMINAL_THEME = {
-  background: "#181818",
-  foreground: "#cccccc",
-  cursor: "#cccccc",
-  cursorAccent: "#181818",
-  selectionBackground: "#264f78",
-  black: "#181818",
-  red: "#cd3131",
-  green: "#0dbc79",
-  yellow: "#e5e510",
-  blue: "#2472c8",
-  magenta: "#bc3fbc",
-  cyan: "#11a8cd",
-  white: "#e5e5e5",
-  brightBlack: "#666666",
-  brightRed: "#f14c4c",
-  brightGreen: "#23d18b",
-  brightYellow: "#f5f543",
-  brightBlue: "#3b8eea",
-  brightMagenta: "#d670d6",
-  brightCyan: "#29b8db",
-  brightWhite: "#e5e5e5",
-};
-
-const VSCODE_LIGHT_TERMINAL_THEME = {
-  background: "#f3f3f3",
-  foreground: "#333333",
-  cursor: "#333333",
-  cursorAccent: "#f3f3f3",
-  selectionBackground: "#add6ff",
-  black: "#000000",
-  red: "#cd3131",
-  green: "#00bc7c",
-  yellow: "#949800",
-  blue: "#0451a5",
-  magenta: "#bc05bc",
-  cyan: "#0598bc",
-  white: "#555555",
-  brightBlack: "#666666",
-  brightRed: "#cd3131",
-  brightGreen: "#14ce14",
-  brightYellow: "#b5ba00",
-  brightBlue: "#0451a5",
-  brightMagenta: "#bc05bc",
-  brightCyan: "#0598bc",
-  brightWhite: "#a5a5a5",
-};
 
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
   { visible, onStatusChange },
@@ -164,7 +117,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       cursorBlink: true,
       fontSize: 13,
       fontFamily: "Consolas, 'Cascadia Mono', 'Courier New', monospace",
-      theme: initialTheme === "light" ? VSCODE_LIGHT_TERMINAL_THEME : VSCODE_DARK_TERMINAL_THEME,
+      theme: getXtermTheme(initialTheme),
       scrollback: 5000,
       allowProposedApi: false,
     });
@@ -175,24 +128,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     termRef.current = term;
     fitAddonRef.current = fitAddon;
 
-    // Allow workbench shortcuts (Ctrl+`, Ctrl+B, Ctrl+S) to bubble instead of entering shell
-    term.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown") return true;
-      if (event.ctrlKey || event.metaKey) {
-        const key = event.key.toLowerCase();
-        if (key === "`" || key === "b" || key === "s") {
-          return false;
-        }
-        if (key === "c" && term.hasSelection()) {
-          const text = term.getSelection();
-          if (text) {
-            void navigator.clipboard.writeText(text);
-          }
-          return false;
-        }
-      }
-      return true;
-    });
+    attachTerminalKeyPolicy(term);
 
     const dataSub = term.onData((data) => {
       const id = terminalIdRef.current;
@@ -243,8 +179,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   useEffect(() => {
     const term = termRef.current;
     if (term) {
-      term.options.theme =
-        theme === "light" ? VSCODE_LIGHT_TERMINAL_THEME : VSCODE_DARK_TERMINAL_THEME;
+      term.options.theme = getXtermTheme(theme);
     }
   }, [theme]);
 

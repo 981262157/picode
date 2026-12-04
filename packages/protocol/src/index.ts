@@ -102,6 +102,20 @@ export {
   pathToFileUri,
 } from "./path-utils.js";
 export {
+  type GetRunOptionsResponse,
+  GetRunOptionsResponseSchema,
+  type PackageManagerKind,
+  PackageManagerKindSchema,
+  type ProjectScriptItem,
+  ProjectScriptItemSchema,
+  type RunMode,
+  RunModeSchema,
+  type StartRunRequest,
+  StartRunRequestSchema,
+  type StartRunResponse,
+  StartRunResponseSchema,
+} from "./runner.js";
+export {
   type AuthSource,
   AuthSourceSchema,
   type CustomProviderModelInput,

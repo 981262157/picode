@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
 import { useChangeSetStore } from "../../stores/changeset-store";
 import { useDiagnosticsStore } from "../../stores/diagnostics-store";
+import { useRunStore } from "../../stores/run-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { DiffReviewPane } from "./DiffReviewPane";
@@ -91,6 +92,18 @@ export function CodeEditorPane() {
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyS, () => {
       void useWorkspaceStore.getState().saveAllTabs();
+    });
+
+    editor.addCommand(monaco.KeyCode.F5, () => {
+      void useRunStore.getState().runDefaultTarget();
+    });
+
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.F5, () => {
+      void useRunStore.getState().runDefaultTarget();
+    });
+
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F5, () => {
+      void useRunStore.getState().stopRun();
     });
 
     const onWindowKeyDown = (e: KeyboardEvent) => {

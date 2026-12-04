@@ -19,6 +19,7 @@ interface ActiveTerminal {
   cwd: string;
   pendingData: string;
   flushTimer: NodeJS.Timeout | null;
+  exitEmitted: boolean;
 }
 
 export interface PtyManagerOptions {
@@ -58,10 +59,26 @@ function resolveWorkingDirectory(requestedCwd?: string, fallbackCwd?: string): s
   return process.cwd();
 }
 
-function buildPtyEnv(): Record<string, string> {
+export interface CreateProcessTerminalOptions {
+  idPrefix?: string;
+  file: string;
+  args: string[];
+  cwd: string;
+  cols: number;
+  rows: number;
+  label: string;
+  envOverrides?: Record<string, string>;
+}
+
+function buildPtyEnv(envOverrides?: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, val] of Object.entries(process.env)) {
     if (val !== undefined) {
+      env[key] = val;
+    }
+  }
+  if (envOverrides) {
+    for (const [key, val] of Object.entries(envOverrides)) {
       env[key] = val;
     }
   }
@@ -95,53 +112,103 @@ export class PtyManager {
     this.onData?.({ id, data: payload });
   }
 
-  create(req: CreateTerminalRequest, fallbackCwd?: string): TerminalInfo {
-    const id = `term-${this.nextId++}`;
-    const { file, args, label } = resolveShell();
-    const cwd = resolveWorkingDirectory(req.cwd, fallbackCwd);
-    const cols = Math.max(2, Math.floor(req.cols));
-    const rows = Math.max(1, Math.floor(req.rows));
+  private spawnEntry(params: {
+    id: string;
+    file: string;
+    args: string[];
+    cwd: string;
+    cols: number;
+    rows: number;
+    label: string;
+    envOverrides?: Record<string, string>;
+  }): TerminalInfo {
+    const safeCols = Math.max(2, Math.floor(params.cols));
+    const safeRows = Math.max(1, Math.floor(params.rows));
 
-    const proc = pty.spawn(file, args, {
+    const proc = pty.spawn(params.file, params.args, {
       name: "xterm-256color",
-      cols,
-      rows,
-      cwd,
-      env: buildPtyEnv(),
+      cols: safeCols,
+      rows: safeRows,
+      cwd: params.cwd,
+      env: buildPtyEnv(params.envOverrides),
     });
 
     const entry: ActiveTerminal = {
-      id,
+      id: params.id,
       proc,
-      shell: label,
-      cwd,
+      shell: params.label,
+      cwd: params.cwd,
       pendingData: "",
       flushTimer: null,
+      exitEmitted: false,
     };
-    this.terminals.set(id, entry);
+    this.terminals.set(params.id, entry);
 
     proc.onData((data) => {
-      const current = this.terminals.get(id);
+      const current = this.terminals.get(params.id);
       if (!current) return;
       current.pendingData += data;
       if (current.pendingData.length >= DATA_BATCH_FLUSH_CHARS) {
-        this.flushData(id);
+        this.flushData(params.id);
         return;
       }
       if (!current.flushTimer) {
         current.flushTimer = setTimeout(() => {
-          this.flushData(id);
+          this.flushData(params.id);
         }, DATA_BATCH_WINDOW_MS);
       }
     });
 
     proc.onExit(({ exitCode, signal }) => {
-      this.flushData(id);
-      this.terminals.delete(id);
-      this.onExit?.({ id, exitCode, signal });
+      this.flushData(params.id);
+      this.terminals.delete(params.id);
+      if (entry.exitEmitted) return;
+      entry.exitEmitted = true;
+      this.onExit?.({ id: params.id, exitCode, signal });
     });
 
-    return { id, shell: label, cwd };
+    return { id: params.id, shell: params.label, cwd: params.cwd };
+  }
+
+  create(req: CreateTerminalRequest, fallbackCwd?: string): TerminalInfo {
+    const id = `term-${this.nextId++}`;
+    const { file, args, label } = resolveShell();
+    const cwd = resolveWorkingDirectory(req.cwd, fallbackCwd);
+    return this.spawnEntry({
+      id,
+      file,
+      args,
+      cwd,
+      cols: req.cols,
+      rows: req.rows,
+      label,
+    });
+  }
+
+  /** Spawn a direct command or script execution inside a dedicated PTY session. */
+  createProcess(options: CreateProcessTerminalOptions): TerminalInfo {
+    const prefix = options.idPrefix ?? "run";
+    const id = `${prefix}-${this.nextId++}`;
+    const cwd = resolveWorkingDirectory(options.cwd);
+    return this.spawnEntry({
+      id,
+      file: options.file,
+      args: options.args,
+      cwd,
+      cols: options.cols,
+      rows: options.rows,
+      label: options.label,
+      envOverrides: options.envOverrides,
+    });
+  }
+
+  /** Terminate every active terminal whose ID starts with `prefix` (e.g., stale run sessions). */
+  killByPrefix(prefix: string): void {
+    for (const id of Array.from(this.terminals.keys())) {
+      if (id.startsWith(prefix)) {
+        this.kill(id);
+      }
+    }
   }
 
   write(id: string, data: string): void {
@@ -158,15 +225,15 @@ export class PtyManager {
     term.proc.resize(safeCols, safeRows);
   }
 
-  kill(id: string): void {
+  kill(id: string, emitExit = true): void {
     const term = this.terminals.get(id);
     if (!term) return;
-    if (term.flushTimer) {
-      clearTimeout(term.flushTimer);
-      term.flushTimer = null;
-    }
-    term.pendingData = "";
+    this.flushData(id);
     this.terminals.delete(id);
+    if (emitExit && !term.exitEmitted) {
+      term.exitEmitted = true;
+      this.onExit?.({ id, exitCode: 130 });
+    }
     try {
       term.proc.kill();
     } catch {
@@ -180,7 +247,7 @@ export class PtyManager {
 
   disposeAll(): void {
     for (const id of Array.from(this.terminals.keys())) {
-      this.kill(id);
+      this.kill(id, false);
     }
   }
 }

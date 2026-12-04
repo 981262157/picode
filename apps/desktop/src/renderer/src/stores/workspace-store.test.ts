@@ -78,6 +78,12 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     lspDefinition: vi.fn(async () => ({ locations: [] })),
     lspHover: vi.fn(async () => null),
     lspCompletion: vi.fn(async () => ({ isIncomplete: false, items: [] })),
+    getRunOptions: vi.fn(async () => ({
+      hasWorkspace: false,
+      packageManager: "npm" as const,
+      scripts: [],
+    })),
+    startRun: vi.fn(async () => ({ started: false, label: "", commandLine: "" })),
   };
 }
 

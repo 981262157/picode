@@ -12,6 +12,7 @@ import {
   type DeleteEntryRequest,
   type DiagnosticsSnapshot,
   type FsWatchEvent,
+  type GetRunOptionsResponse,
   IPC_CHANNELS,
   type KillTerminalRequest,
   type ListDirRequest,
@@ -40,6 +41,8 @@ import {
   type SaveProviderConfigRequest,
   type SettingsState,
   type SetWorkspaceRootRequest,
+  type StartRunRequest,
+  type StartRunResponse,
   type TerminalDataEvent,
   type TerminalExitEvent,
   type TerminalInfo,
@@ -175,6 +178,10 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.LSP_HOVER, req),
   lspCompletion: (req: LspCompletionRequest): Promise<LspCompletionResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.LSP_COMPLETION, req),
+  getRunOptions: (): Promise<GetRunOptionsResponse> =>
+    ipcRenderer.invoke(IPC_CHANNELS.RUNNER_GET_OPTIONS),
+  startRun: (req: StartRunRequest): Promise<StartRunResponse> =>
+    ipcRenderer.invoke(IPC_CHANNELS.RUNNER_START, req),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

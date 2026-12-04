@@ -71,15 +71,16 @@ export function ProvidersTab() {
   const handleSaveProvider = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedProvider) return;
+    const trimmedKey = apiKeyDraft.trim();
+    setApiKeyDraft("");
     await saveProviderConfig({
       providerId: selectedProvider.id,
-      ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
+      ...(trimmedKey ? { apiKey: trimmedKey } : {}),
       baseUrl: baseUrlDraft.trim() || null,
       ...(apiProtocolDraft.trim() && apiProtocolDraft !== selectedProvider.defaultApi
         ? { api: apiProtocolDraft.trim() }
         : {}),
     });
-    setApiKeyDraft("");
   };
 
   const handleClearKey = async () => {

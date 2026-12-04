@@ -8,6 +8,7 @@ import { useI18n } from "./i18n";
 import { useChangeSetStore } from "./stores/changeset-store";
 import { useChatStore } from "./stores/chat-store";
 import { useDiagnosticsStore } from "./stores/diagnostics-store";
+import { useRunStore } from "./stores/run-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 
@@ -30,6 +31,7 @@ export function App() {
   const [ipcError, setIpcError] = useState<string | null>(null);
 
   const explorerVisible = useWorkspaceStore((s) => s.explorerVisible);
+  const workspace = useWorkspaceStore((s) => s.workspace);
   const fsError = useWorkspaceStore((s) => s.errorMessage);
   const clearError = useWorkspaceStore((s) => s.clearError);
   const hydrateCurrentWorkspace = useWorkspaceStore((s) => s.hydrateCurrentWorkspace);
@@ -71,6 +73,17 @@ export function App() {
 
     const unsubWatch = window.picodeBridge.onFsWatchEvent((event) => {
       handleWatchEvent(event);
+      if (event.relPath === "package.json") {
+        void useRunStore.getState().hydrateRunOptions();
+      }
+    });
+
+    const unsubTermData = window.picodeBridge.onTerminalData((event) => {
+      useRunStore.getState().handleTerminalData(event);
+    });
+
+    const unsubTermExit = window.picodeBridge.onTerminalExit((event) => {
+      useRunStore.getState().handleTerminalExit(event);
     });
 
     const unsubAgent = window.picodeBridge.onAgentEvent((event) => {
@@ -86,6 +99,16 @@ export function App() {
     });
 
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === "F5" && !e.altKey) {
+        e.preventDefault();
+        if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          void useRunStore.getState().stopRun();
+        } else if (!e.shiftKey) {
+          void useRunStore.getState().runDefaultTarget();
+        }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
         const lower = e.key.toLowerCase();
         if (lower === "b") {
@@ -113,6 +136,8 @@ export function App() {
     return () => {
       cancelled = true;
       unsubWatch();
+      unsubTermData();
+      unsubTermExit();
       unsubAgent();
       unsubDiagnostics();
       unsubChangeSet();
@@ -135,6 +160,11 @@ export function App() {
       void hydrateAgentState();
     }
   }, [hydrateAgentState, settings]);
+
+  useEffect(() => {
+    void workspace?.rootPath;
+    void useRunStore.getState().hydrateRunOptions();
+  }, [workspace?.rootPath]);
 
   const activeError = fsError ?? ipcError;
   const showOnboarding = Boolean(settings?.needsOnboarding && !settingsOpen);

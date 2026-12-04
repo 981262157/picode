@@ -28,6 +28,7 @@ import {
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
   SetWorkspaceRootRequestSchema,
+  StartRunRequestSchema,
   TestProviderConnectionRequestSchema,
   UpdateSettingsRequestSchema,
   WriteFileRequestSchema,
@@ -39,6 +40,7 @@ import type { DesktopCredentialsStore } from "./credentials-store.js";
 import type { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import type { WorkspaceFsService } from "./fs-service.js";
 import type { PtyManager } from "./pty-manager.js";
+import type { DesktopRunService } from "./run-service.js";
 import type { DesktopRuntimeBridge } from "./runtime-bridge.js";
 import { probeNodePty, probeWasmSqlite } from "./runtime-checks.js";
 
@@ -85,6 +87,7 @@ export function registerIpcHandlers(
   runtimeBridge: DesktopRuntimeBridge,
   diagnosticsService: DesktopDiagnosticsService,
   checkpointStore: CheckpointStore,
+  runService: DesktopRunService,
   options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
@@ -381,5 +384,14 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.LSP_COMPLETION, async (_event, rawPayload: unknown) => {
     const req = parseSchema(LspCompletionRequestSchema, rawPayload, "LspCompletionRequest");
     return diagnosticsService.lspCompletion(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.RUNNER_GET_OPTIONS, () => {
+    return runService.getRunOptions();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.RUNNER_START, (_event, rawPayload: unknown) => {
+    const req = parseSchema(StartRunRequestSchema, rawPayload, "StartRunRequest");
+    return runService.startRun(req);
   });
 }
