@@ -19,6 +19,8 @@ import {
   OpenWorkspaceDialogResultSchema,
   PingRequestSchema,
   PingResponseSchema,
+  PreviewBoundsSchema,
+  PreviewNavigateRequestSchema,
   parseSchema,
   ReadFileRequestSchema,
   RenameEntryRequestSchema,
@@ -45,6 +47,7 @@ import type { CheckpointStore } from "./checkpoint-store.js";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
 import type { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import type { WorkspaceFsService } from "./fs-service.js";
+import type { DesktopPreviewService } from "./preview-service.js";
 import type { PtyManager } from "./pty-manager.js";
 import type { DesktopRunService } from "./run-service.js";
 import type { DesktopRuntimeBridge } from "./runtime-bridge.js";
@@ -94,6 +97,7 @@ export function registerIpcHandlers(
   diagnosticsService: DesktopDiagnosticsService,
   checkpointStore: CheckpointStore,
   runService: DesktopRunService,
+  previewService: DesktopPreviewService,
   options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
@@ -445,5 +449,35 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.MCP_DELETE_SERVER, (_event, rawPayload: unknown) => {
     const req = parseSchema(DeleteMcpServerRequestSchema, rawPayload, "DeleteMcpServerRequest");
     return runtimeBridge.deleteMcpServer(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_GET_STATE, () => {
+    return previewService.getState();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_OPEN, () => {
+    return previewService.open();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_NAVIGATE, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(PreviewNavigateRequestSchema, rawPayload, "PreviewNavigateRequest");
+    return previewService.navigate(req.url);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_RELOAD, () => {
+    return previewService.reload();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_CLOSE, () => {
+    return previewService.close();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_SET_BOUNDS, (_event, rawPayload: unknown) => {
+    const req = parseSchema(PreviewBoundsSchema, rawPayload, "PreviewBounds");
+    previewService.setBounds(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PREVIEW_CLEAR_LOGS, () => {
+    return previewService.clearLogs();
   });
 }

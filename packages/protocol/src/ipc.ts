@@ -40,6 +40,7 @@ import type {
   SaveMcpServerRequest,
   ToggleMcpServerRequest,
 } from "./mcp.js";
+import type { PreviewBounds, PreviewNavigateRequest, PreviewStateSnapshot } from "./preview.js";
 import type { GetRunOptionsResponse, StartRunRequest, StartRunResponse } from "./runner.js";
 import type {
   DeleteCustomProviderRequest,
@@ -133,6 +134,14 @@ export const IPC_CHANNELS = {
   MCP_SAVE_SERVER: "picode:mcp:saveServer",
   MCP_TOGGLE_SERVER: "picode:mcp:toggleServer",
   MCP_DELETE_SERVER: "picode:mcp:deleteServer",
+  PREVIEW_GET_STATE: "picode:preview:getState",
+  PREVIEW_OPEN: "picode:preview:open",
+  PREVIEW_NAVIGATE: "picode:preview:navigate",
+  PREVIEW_RELOAD: "picode:preview:reload",
+  PREVIEW_CLOSE: "picode:preview:close",
+  PREVIEW_SET_BOUNDS: "picode:preview:setBounds",
+  PREVIEW_CLEAR_LOGS: "picode:preview:clearLogs",
+  PREVIEW_STATE_UPDATED: "picode:preview:stateUpdated",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -228,6 +237,14 @@ export interface PicodeBridge {
   saveMcpServer: (req: SaveMcpServerRequest) => Promise<McpStateSnapshot>;
   toggleMcpServer: (req: ToggleMcpServerRequest) => Promise<McpStateSnapshot>;
   deleteMcpServer: (req: DeleteMcpServerRequest) => Promise<McpStateSnapshot>;
+  getPreviewState: () => Promise<PreviewStateSnapshot>;
+  openPreview: () => Promise<PreviewStateSnapshot>;
+  navigatePreview: (req: PreviewNavigateRequest) => Promise<PreviewStateSnapshot>;
+  reloadPreview: () => Promise<PreviewStateSnapshot>;
+  closePreview: () => Promise<PreviewStateSnapshot>;
+  setPreviewBounds: (req: PreviewBounds) => Promise<void>;
+  clearPreviewLogs: () => Promise<PreviewStateSnapshot>;
+  onPreviewStateUpdated: (listener: (snapshot: PreviewStateSnapshot) => void) => () => void;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

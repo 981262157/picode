@@ -10,6 +10,7 @@ import { DesktopCredentialsStore, getTitleBarOverlayTheme } from "./credentials-
 import { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import { WorkspaceFsService } from "./fs-service.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
+import { DesktopPreviewService } from "./preview-service.js";
 import { PtyManager } from "./pty-manager.js";
 import { DesktopRunService } from "./run-service.js";
 import { DesktopRuntimeBridge } from "./runtime-bridge.js";
@@ -43,6 +44,7 @@ function installAcceleratorMenu(): void {
 }
 
 let activeDiagnosticsService: DesktopDiagnosticsService | null = null;
+let activePreviewService: DesktopPreviewService | null = null;
 
 const fsService = new WorkspaceFsService({
   onWatchEvent: (event) => {
@@ -124,9 +126,11 @@ async function runSmokeVerification(
   runtimeBridge: DesktopRuntimeBridge,
 ): Promise<void> {
   let mockServer: ReturnType<typeof createServer> | undefined;
+  let previewSmokeServer: ReturnType<typeof createServer> | undefined;
   let capturedSmokeImageInRequest = false;
   let capturedSmokeLogInRequest = false;
   let capturedSmokeRuleInRequest = false;
+  let capturedSmokePreviewErrorInRequest = false;
   try {
     mkdirSync(join(smokeWorkspace, ".picode", "rules"), { recursive: true });
     writeFileSync(
@@ -148,9 +152,29 @@ async function runSmokeVerification(
         if (body.includes("SMOKE_PICODE_RULE_MARKER")) {
           capturedSmokeRuleInRequest = true;
         }
+        if (body.includes("SMOKE_PREVIEW_BOOM")) {
+          capturedSmokePreviewErrorInRequest = true;
+        }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
-        if (body.includes("call_s34_mcp_write")) {
+        if (body.includes("SMOKE_PREVIEW_BOOM")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s35-preview-fix",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    content: "Preview runtime bug diagnosed and fixed!",
+                  },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("call_s34_mcp_write")) {
           res.write(
             `data: ${JSON.stringify({
               id: "chatcmpl-s34-final",
@@ -1534,6 +1558,92 @@ async function runSmokeVerification(
     const mcpFlagDisk = existsSync(smokeMcpFlagPath) ? readFileSync(smokeMcpFlagPath, "utf8") : "";
     await runtimeBridge.deleteMcpServer({ name: "smokemcp", scope: "global" });
 
+    // Slice 3.5 Smoke: Isolated WebContentsView Live Preview + Runtime Console Error Feedback
+    previewSmokeServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+<html>
+  <head><title>Smoke Preview App</title></head>
+  <body>
+    <h1>Live Preview Smoke</h1>
+    <script>
+      console.error("SMOKE_PREVIEW_BOOM: ReferenceError at preview-app.ts:42");
+    </script>
+  </body>
+</html>`);
+    });
+    await new Promise<void>((resolve) => previewSmokeServer?.listen(0, "127.0.0.1", resolve));
+    const previewAddr = previewSmokeServer.address();
+    if (!previewAddr || typeof previewAddr === "string") {
+      throw new Error("Failed to bind preview smoke HTTP server");
+    }
+    const previewSmokeUrl = `http://127.0.0.1:${previewAddr.port}/`;
+
+    const previewSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 12000;
+        const setReactInput = (el, value) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          setter?.call(el, value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+
+        document.querySelector('[data-testid="toggle-preview-btn"]')?.click();
+        while (!document.querySelector('[data-testid="preview-pane"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const openedPreviewPane = Boolean(document.querySelector('[data-testid="preview-pane"]'));
+
+        const urlInput = document.querySelector('[data-testid="preview-url-input"]');
+        if (urlInput instanceof HTMLInputElement) {
+          setReactInput(urlInput, "file:///etc/passwd");
+        }
+        document.querySelector('[data-testid="preview-go-btn"]')?.click();
+        while (!document.querySelector('[data-testid="preview-url-error"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const blockedUnsafeProtocol = (document.querySelector('[data-testid="preview-url-error"]')?.textContent ?? "").includes("http://");
+
+        if (urlInput instanceof HTMLInputElement) {
+          setReactInput(urlInput, ${JSON.stringify(previewSmokeUrl)});
+        }
+        document.querySelector('[data-testid="preview-go-btn"]')?.click();
+        let capturedConsoleError = false;
+        while (Date.now() < deadline) {
+          const logText = Array.from(document.querySelectorAll('[data-testid="preview-log-item"]'))
+            .map((n) => n.textContent ?? "")
+            .join("\\n");
+          if (logText.includes("SMOKE_PREVIEW_BOOM")) {
+            capturedConsoleError = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const badgeCount = document.querySelector('[data-testid="preview-error-badge"]')?.textContent ?? "";
+
+        document.querySelector('[data-testid="preview-fix-errors-btn"]')?.click();
+        while (!document.body.innerText.includes("Preview runtime bug diagnosed and fixed!") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const previewFixReplyVerified = document.body.innerText.includes("Preview runtime bug diagnosed and fixed!");
+
+        document.querySelector('[data-testid="preview-close-btn"]')?.click();
+        while (document.querySelector('[data-testid="preview-pane"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const closedPreviewPane = !document.querySelector('[data-testid="preview-pane"]');
+
+        return {
+          openedPreviewPane,
+          blockedUnsafeProtocol,
+          badgeCount,
+          capturedConsoleError,
+          previewFixReplyVerified,
+          closedPreviewPane,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1567,6 +1677,10 @@ async function runSmokeVerification(
         mcpSmoke: {
           ...mcpSmoke,
           mcpFlagDisk,
+        },
+        previewSmoke: {
+          ...previewSmoke,
+          capturedSmokePreviewErrorInRequest,
         },
         restoredOpenAiMask,
         focusInfo,
@@ -1663,6 +1777,13 @@ async function runSmokeVerification(
       mcpSmoke.sawMcpApprovalCard &&
       mcpSmoke.mcpReplyVerified &&
       mcpFlagDisk === "MCP_SMOKE_OK" &&
+      previewSmoke.openedPreviewPane &&
+      previewSmoke.blockedUnsafeProtocol &&
+      previewSmoke.badgeCount === "1" &&
+      previewSmoke.capturedConsoleError &&
+      capturedSmokePreviewErrorInRequest &&
+      previewSmoke.previewFixReplyVerified &&
+      previewSmoke.closedPreviewPane &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -1678,6 +1799,10 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
+    await new Promise<void>((resolve) =>
+      previewSmokeServer ? previewSmokeServer.close(() => resolve()) : resolve(),
+    );
+    activePreviewService?.dispose();
     await activeDiagnosticsService?.disposeAsync();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
@@ -1693,6 +1818,10 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
+    await new Promise<void>((resolve) =>
+      previewSmokeServer ? previewSmokeServer.close(() => resolve()) : resolve(),
+    );
+    activePreviewService?.dispose();
     await activeDiagnosticsService?.disposeAsync();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
@@ -1744,6 +1873,7 @@ app.whenReady().then(async () => {
   let activeRuntimeBridge: DesktopRuntimeBridge | null = null;
 
   app.on("before-quit", () => {
+    activePreviewService?.dispose();
     activeDiagnosticsService?.dispose();
     ptyManager.disposeAll();
     void activeRuntimeBridge?.dispose();
@@ -1801,6 +1931,15 @@ app.whenReady().then(async () => {
   });
 
   const runService = new DesktopRunService(fsService, ptyManager);
+  activePreviewService = new DesktopPreviewService({
+    onStateUpdated: (snapshot) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.PREVIEW_STATE_UPDATED, snapshot);
+        }
+      }
+    },
+  });
 
   registerIpcHandlers(
     fsService,
@@ -1810,6 +1949,7 @@ app.whenReady().then(async () => {
     activeDiagnosticsService,
     checkpointStore,
     runService,
+    activePreviewService,
     {
       liveProbe: isSmokeMode,
     },
@@ -1819,6 +1959,7 @@ app.whenReady().then(async () => {
     createMainWindow(initialTheme),
     credentialsStorePromise,
   ]);
+  activePreviewService.attachWindow(win);
 
   if (isSmokeMode && smokeWorkspace && smokeAgentDir) {
     await runSmokeVerification(

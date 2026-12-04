@@ -8,6 +8,7 @@ import { useI18n } from "./i18n";
 import { useChangeSetStore } from "./stores/changeset-store";
 import { useChatStore } from "./stores/chat-store";
 import { useDiagnosticsStore } from "./stores/diagnostics-store";
+import { usePreviewStore } from "./stores/preview-store";
 import { useRunStore } from "./stores/run-store";
 import { useSettingsStore } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
@@ -52,6 +53,8 @@ export function App() {
 
   const hydrateChangeSet = useChangeSetStore((s) => s.hydrateChangeSet);
   const handleChangeSetUpdated = useChangeSetStore((s) => s.handleChangeSetUpdated);
+  const hydratePreview = usePreviewStore((s) => s.hydrate);
+  const handlePreviewUpdated = usePreviewStore((s) => s.handleStateUpdated);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +65,7 @@ export function App() {
     void hydrateBuilderState();
     void hydrateDiagnostics();
     void hydrateChangeSet();
+    void hydratePreview();
 
     window.picodeBridge
       .getRuntimeInfo()
@@ -103,6 +107,10 @@ export function App() {
 
     const unsubChangeSet = window.picodeBridge.onChangeSetUpdated((snapshot) => {
       handleChangeSetUpdated(snapshot);
+    });
+
+    const unsubPreview = window.picodeBridge.onPreviewStateUpdated((snapshot) => {
+      handlePreviewUpdated(snapshot);
     });
 
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
@@ -149,6 +157,7 @@ export function App() {
       unsubBuilder();
       unsubDiagnostics();
       unsubChangeSet();
+      unsubPreview();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
   }, [
@@ -156,12 +165,14 @@ export function App() {
     handleBuilderStateUpdated,
     handleChangeSetUpdated,
     handleDiagnosticsUpdated,
+    handlePreviewUpdated,
     handleWatchEvent,
     hydrateAgentState,
     hydrateBuilderState,
     hydrateChangeSet,
     hydrateCurrentWorkspace,
     hydrateDiagnostics,
+    hydratePreview,
     hydrateSettings,
   ]);
 

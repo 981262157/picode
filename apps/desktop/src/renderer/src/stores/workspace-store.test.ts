@@ -111,6 +111,22 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     saveMcpServer: vi.fn(),
     toggleMcpServer: vi.fn(),
     deleteMcpServer: vi.fn(),
+    getPreviewState: vi.fn(async () => ({
+      open: false,
+      url: "http://localhost:5173",
+      loading: false,
+      title: "",
+      loadError: null,
+      logs: [],
+      errorCount: 0,
+    })),
+    openPreview: vi.fn(),
+    navigatePreview: vi.fn(),
+    reloadPreview: vi.fn(),
+    closePreview: vi.fn(),
+    setPreviewBounds: vi.fn(async () => {}),
+    clearPreviewLogs: vi.fn(),
+    onPreviewStateUpdated: vi.fn(() => () => {}),
   };
 }
 

@@ -3,6 +3,7 @@ import {
   File,
   FileCode2,
   FileText,
+  Globe,
   Play,
   Save,
   Square,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
+import { usePreviewStore } from "../../stores/preview-store";
 import { useRunStore } from "../../stores/run-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
 import { evaluateTabRunEligibility } from "./run-resolver";
@@ -57,6 +59,10 @@ export function EditorTabs() {
   const hydrateRunOptions = useRunStore((s) => s.hydrateRunOptions);
   const clearRunError = useRunStore((s) => s.clearRunError);
 
+  const previewOpen = usePreviewStore((s) => s.snapshot.open);
+  const previewErrorCount = usePreviewStore((s) => s.snapshot.errorCount);
+  const togglePreview = usePreviewStore((s) => s.toggleOpen);
+
   const [confirmClosePath, setConfirmClosePath] = useState<string | null>(null);
   const [runMenuOpen, setRunMenuOpen] = useState(false);
   const runMenuRef = useRef<HTMLDivElement | null>(null);
@@ -81,7 +87,7 @@ export function EditorTabs() {
     };
   }, [runMenuOpen]);
 
-  if (openTabs.length === 0) return null;
+  if (openTabs.length === 0 && !previewOpen) return null;
 
   const dirtyCount = openTabs.filter((p) => tabsByPath[p]?.isDirty).length;
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
@@ -330,6 +336,27 @@ export function EditorTabs() {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            data-testid="toggle-preview-btn"
+            aria-pressed={previewOpen}
+            title={t.preview.buttonTooltip}
+            onClick={() => void togglePreview()}
+            className={`flex h-6 shrink-0 items-center gap-1 rounded-[2px] border px-2 text-[11px] font-medium transition-colors ${
+              previewOpen
+                ? "border-[var(--pc-accent)] bg-[var(--pc-accent)]/15 text-[var(--pc-text-bright)]"
+                : "border-[var(--pc-border)] bg-[var(--pc-bg-hover)] text-[var(--pc-text)] hover:bg-[var(--pc-bg-active)] hover:text-[var(--pc-text-bright)]"
+            }`}
+          >
+            <Globe className="h-3 w-3 text-[var(--pc-accent)]" />
+            <span>{t.preview.button}</span>
+            {previewErrorCount > 0 && (
+              <span className="rounded-full bg-[var(--pc-danger-bg)] px-1 text-[10px] text-[var(--pc-danger-text)]">
+                {previewErrorCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 

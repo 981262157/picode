@@ -27,6 +27,9 @@ import {
   normalizePathSlashes,
   PendingApprovalSchema,
   PingRequestSchema,
+  PreviewBoundsSchema,
+  PreviewNavigateRequestSchema,
+  PreviewStateSnapshotSchema,
   ProjectRuleSchema,
   parseSchema,
   pathToFileUri,
@@ -569,6 +572,43 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         errors: [],
         globalConfigPath: "D:/agent/mcp.json",
         projectConfigPath: null,
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates Live Preview schemas", () => {
+    expect(
+      validateSchema(PreviewNavigateRequestSchema, {
+        url: "http://127.0.0.1:5173",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(PreviewBoundsSchema, {
+        x: 100,
+        y: 80,
+        width: 480,
+        height: 600,
+        visible: true,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(PreviewStateSnapshotSchema, {
+        open: true,
+        url: "http://127.0.0.1:5173",
+        loading: false,
+        title: "Demo App",
+        loadError: null,
+        logs: [
+          {
+            id: "log-1",
+            timestamp: 123456,
+            level: "error",
+            message: "Uncaught ReferenceError: foo is not defined",
+            source: "http://127.0.0.1:5173/app.js",
+            lineNumber: 12,
+          },
+        ],
+        errorCount: 1,
       }).ok,
     ).toBe(true);
   });

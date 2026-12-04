@@ -36,6 +36,9 @@ import {
   type PicodeBridge,
   type PingRequest,
   type PingResponse,
+  type PreviewBounds,
+  type PreviewNavigateRequest,
+  type PreviewStateSnapshot,
   type ReadFileRequest,
   type ReadFileResponse,
   type RenameEntryRequest,
@@ -213,6 +216,20 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.MCP_TOGGLE_SERVER, req),
   deleteMcpServer: (req: DeleteMcpServerRequest): Promise<McpStateSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.MCP_DELETE_SERVER, req),
+  getPreviewState: (): Promise<PreviewStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_GET_STATE),
+  openPreview: (): Promise<PreviewStateSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_OPEN),
+  navigatePreview: (req: PreviewNavigateRequest): Promise<PreviewStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_NAVIGATE, req),
+  reloadPreview: (): Promise<PreviewStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_RELOAD),
+  closePreview: (): Promise<PreviewStateSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_CLOSE),
+  setPreviewBounds: (req: PreviewBounds): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_SET_BOUNDS, req),
+  clearPreviewLogs: (): Promise<PreviewStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_CLEAR_LOGS),
+  onPreviewStateUpdated: (listener: (snapshot: PreviewStateSnapshot) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.PREVIEW_STATE_UPDATED, listener),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

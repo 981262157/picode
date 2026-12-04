@@ -146,6 +146,19 @@ export {
   pathToFileUri,
 } from "./path-utils.js";
 export {
+  buildPreviewErrorPrompt,
+  type PreviewBounds,
+  PreviewBoundsSchema,
+  type PreviewLogEntry,
+  PreviewLogEntrySchema,
+  type PreviewLogLevel,
+  PreviewLogLevelSchema,
+  type PreviewNavigateRequest,
+  PreviewNavigateRequestSchema,
+  type PreviewStateSnapshot,
+  PreviewStateSnapshotSchema,
+} from "./preview.js";
+export {
   type ContextItemKind,
   ContextItemKindSchema,
   type ContextPackItem,

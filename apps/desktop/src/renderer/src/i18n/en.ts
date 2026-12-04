@@ -305,6 +305,20 @@ export const enMessages = {
     statusStopped: "Stopped",
     statusFailed: "Circuit-Breaker Stopped",
   },
+  preview: {
+    button: "Preview",
+    buttonTooltip: "Toggle isolated Live Preview pane",
+    urlPlaceholder: "http://localhost:5173",
+    go: "Open",
+    reload: "Reload Preview",
+    close: "Close Preview",
+    loading: "Loading Live Preview...",
+    sandboxReady: "Live Preview sandbox ready",
+    consoleTitle: "Preview Errors & Console",
+    fixWithAi: "Fix with AI",
+    clearLogs: "Clear preview logs",
+    noLogs: "No runtime console errors or logs captured yet.",
+  },
 } as const;
 
 type WidenMessageLeaf<T> = T extends (...args: infer Args) => string

@@ -298,4 +298,18 @@ export const zhCnMessages: AppMessages = {
     statusStopped: "已停止",
     statusFailed: "已熔断停止",
   },
+  preview: {
+    button: "实时预览",
+    buttonTooltip: "打开/关闭隔离浏览器实时预览窗格",
+    urlPlaceholder: "http://localhost:5173",
+    go: "访问",
+    reload: "刷新预览",
+    close: "关闭预览",
+    loading: "正在加载实时预览...",
+    sandboxReady: "沙箱浏览器预览已就绪",
+    consoleTitle: "预览报错与控制台",
+    fixWithAi: "让 AI 修复",
+    clearLogs: "清空预览日志",
+    noLogs: "暂未捕获到前端控制台报错或日志。",
+  },
 };

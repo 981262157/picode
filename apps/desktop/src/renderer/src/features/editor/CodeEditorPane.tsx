@@ -6,9 +6,11 @@ import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
 import { useChangeSetStore } from "../../stores/changeset-store";
 import { useDiagnosticsStore } from "../../stores/diagnostics-store";
+import { usePreviewStore } from "../../stores/preview-store";
 import { useRunStore } from "../../stores/run-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
+import { PreviewPane } from "../preview/PreviewPane";
 import { DiffReviewPane } from "./DiffReviewPane";
 import { applyDiagnosticsMarkersToModels } from "./diagnostics-markers";
 import { EditorTabs } from "./EditorTabs";
@@ -32,6 +34,7 @@ interface ActiveInlineEditSession {
 export function CodeEditorPane() {
   const t = useI18n();
   const theme = useSettingsStore((s) => s.theme);
+  const previewOpen = usePreviewStore((s) => s.snapshot.open);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -584,49 +587,57 @@ export function CodeEditorPane() {
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {activeDiffEntry && <DiffReviewPane entry={activeDiffEntry} />}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {activeDiffEntry && <DiffReviewPane entry={activeDiffEntry} />}
 
-        <div
-          ref={containerRef}
-          data-active-markers={activeMarkerCount}
-          className={`h-full w-full ${
-            activeDiffEntry || !activeTab || showNotice ? "hidden" : "block"
-          }`}
-        />
+          <div
+            ref={containerRef}
+            data-active-markers={activeMarkerCount}
+            className={`h-full w-full ${
+              activeDiffEntry || !activeTab || showNotice ? "hidden" : "block"
+            }`}
+          />
 
-        {!activeDiffEntry && !activeTab && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-            <p className="text-sm font-medium text-[var(--pc-text-bright)]">
-              {workspace
-                ? `${t.editor.welcomeWorkspacePrefix} ${workspace.name}`
-                : t.editor.welcomeTitle}
-            </p>
-            <p className="max-w-md text-xs text-[var(--pc-text-muted)]">
-              {workspace
-                ? t.editor.welcomeSubtitleHasWorkspace
-                : t.editor.welcomeSubtitleNoWorkspace}
-            </p>
-            {!workspace && (
-              <button
-                type="button"
-                onClick={() => void openWorkspaceDialog()}
-                className="mt-1 rounded-[2px] bg-[var(--pc-accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--pc-accent-hover)]"
-              >
-                {t.explorer.openFolderButton}
-              </button>
-            )}
-          </div>
-        )}
+          {!activeDiffEntry && !activeTab && (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm font-medium text-[var(--pc-text-bright)]">
+                {workspace
+                  ? `${t.editor.welcomeWorkspacePrefix} ${workspace.name}`
+                  : t.editor.welcomeTitle}
+              </p>
+              <p className="max-w-md text-xs text-[var(--pc-text-muted)]">
+                {workspace
+                  ? t.editor.welcomeSubtitleHasWorkspace
+                  : t.editor.welcomeSubtitleNoWorkspace}
+              </p>
+              {!workspace && (
+                <button
+                  type="button"
+                  onClick={() => void openWorkspaceDialog()}
+                  className="mt-1 rounded-[2px] bg-[var(--pc-accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[var(--pc-accent-hover)]"
+                >
+                  {t.explorer.openFolderButton}
+                </button>
+              )}
+            </div>
+          )}
 
-        {!activeDiffEntry && showNotice && activeTab && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--pc-text-muted)]">
-            <p className="text-sm font-medium text-[var(--pc-text)]">{activeTab.relPath}</p>
-            <p>
-              {activeTab.tooLarge
-                ? t.editor.tooLargeNotice((activeTab.size / 1024 / 1024).toFixed(2))
-                : t.editor.binaryNotice}
-            </p>
+          {!activeDiffEntry && showNotice && activeTab && (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--pc-text-muted)]">
+              <p className="text-sm font-medium text-[var(--pc-text)]">{activeTab.relPath}</p>
+              <p>
+                {activeTab.tooLarge
+                  ? t.editor.tooLargeNotice((activeTab.size / 1024 / 1024).toFixed(2))
+                  : t.editor.binaryNotice}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {previewOpen && (
+          <div className="flex min-h-0 w-[46%] min-w-[320px] max-w-[65%] shrink-0">
+            <PreviewPane />
           </div>
         )}
       </div>
