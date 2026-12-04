@@ -9,7 +9,7 @@
 
 Pi-Code Desktop 打破传统插件的固定栏位限制，提供 **AI-Native 多模态工作台**：
 - **左栏**：工作区文件树、全局搜索（Ripgrep）、Git 变更与 Checkpoint 快照列表
-- **中栏**：多 Tab **Monaco 代码编辑器** / 原生双栏 **Monaco DiffEditor** / **Web 实时预览窗口（Live Preview）**
+- **中栏**：多 Tab **Monaco 代码编辑器**（含右上角 **▶ 一键运行 Code Runner**） / 原生双栏 **Monaco DiffEditor** / **Web 实时预览窗口（Live Preview）**
 - **底栏**：真实交互终端（`xterm.js` + `node-pty`）+ **Problems 问题面板**（实时聚合 LSP/Checker 报错）
 - **右栏**：AI 工作台（Chat / Builder-SOLO / 树形分支图 / ChangeSet 审批 / Trace 洞察看板）
 - **全局设置中心**：Providers & API Keys（`ModelRuntime`）、模型路由（`SettingsManager`）、MCP 服务器管理、安全策略配置
@@ -20,6 +20,7 @@ Pi-Code Desktop 打破传统插件的固定栏位限制，提供 **AI-Native 多
 | **Builder / SOLO 模式** | 自主多文件开发 | 任务规划清单 + ChangeSet 暂存审查 + 自动跑测/预览报错自愈 | 状态机编排、Checkpoint 事务回滚、LSP + Runtime 双自愈 |
 | **Inline Edit** | `Ctrl/Cmd+K` 内联编辑 | Monaco 原生 `ContentWidget` 浮层 + 原地红绿 Diff 预览 | 局部行号锚点修改、零窗口切换低延迟流式 Patch |
 | **代码检查与智能** | 报错红线/补全/跳转 | **LSP Manager**（TS/ESLint/Pyright 等）+ Monaco `setModelMarkers` | 深入理解 LSP JSON-RPC 协议，报错既画给人看也喂给 AI |
+| **一键运行代码** | 右上角 ▶ Run 按钮 | 编辑器操作区三角运行按钮 + 多语言/脚本解析器 + 复用 `PtyManager` 专用运行终端 | 运行前自动落盘、PowerShell 安全引用、与终端报错一键回流联动 |
 | **Rules & MCP** | `.trae/rules` & MCP | 兼容 `AGENTS.md` + `.picode/rules/*.md`；复用 `createMcpExtension()` + 门禁拦截 | 动态 Prompt 组装管线、复用 Pi MCP/Codemode 与统一权限拦截 |
 | **模型与密钥中心** | 模型管理 / API 配置 | 基于 `ModelRuntime` + `SettingsManager` 的独立 UI 设置中心与引导向导 | 脱离 VS Code `settings.json` 后的多厂商凭证安全管理与意图路由 |
 | **Live Preview** | SOLO 实时预览联动 | 内嵌 `WebContentsView` 预览窗自动捕获 Dev Server 与 Console 错误 | 构建错 + 运行时报错自动回流给 Agent 修复 |
@@ -185,7 +186,7 @@ d:\vscode\picode\
 │               ├── i18n/               # en-US 默认英文界面 + zh-CN 可切换语言包
 │               ├── features/workbench/ # TitleBar / BottomPanel / StatusBar
 │               ├── features/explorer/  # 懒加载工作区 FileTree
-│               ├── features/editor/    # CodeEditorPane / EditorTabs / diagnostics-markers
+│               ├── features/editor/    # CodeEditorPane / EditorTabs (含 ▶ Run) / run-resolver [规划] / diagnostics-markers
 │               ├── features/terminal/  # TerminalView (xterm.js) / ProblemsView
 │               ├── features/preview/   # Live Preview 控制条与 Console 报错桥接 [Slice 3.5]
 │               ├── features/ai-panel/  # AiChatPanel / MarkdownView / ToolCallCard / attachment-utils
@@ -303,6 +304,27 @@ sequenceDiagram
    - **Safety & Rules**：配置 Shell 自动放行白名单、先审后写（Pending Diff）策略开关、管理全局与项目 Rules。
 4. **快捷状态栏切换器**：AI 面板底部常驻当前模型与模式下拉菜单，支持对话过程中一键切换模型。
 
+### 4.7 一键运行代码流（Editor Run Triangle Action，规划中）
+
+针对本地代码文件与项目脚本提供“点击编辑器右上角三角按钮即运行”的原生 IDE 体验，直接复用现有 `PtyManager`（`node-pty`）与 `xterm.js` 终端基础设施，不另起割裂的输出面板：
+
+1. **UI 入口与交互状态**：
+   - 在 `EditorTabs` 最右侧操作区（紧邻多文件保存按钮）提供 **▶ Run 三角按钮** 与 **下拉菜单**（快捷键 `F5` / `Ctrl+F5`）：
+     - **Run Active File**：按当前激活 Tab 语言直接运行；
+     - **Run Project Script**：读取工作区根目录 `package.json` 的 `scripts`（如 `dev`、`start`、`test`、`build`）一键启动；
+     - **Stop Run**：当专用运行终端正在执行任务时，三角图标切换为 **■ Stop**（向运行会话发送 `Ctrl+C` 或销毁重启）。
+2. **运行前自动落盘收敛**：
+   - 触发运行前若当前激活 Tab（或项目脚本模式下的脏文件）存在 `isDirty === true`，自动先调用 `saveTab()` / `saveAllTabs()` 落盘，防止磁盘运行旧代码与编辑器画面不一致；二进制或超出大小限制的文件禁用 Run 按钮并给出明确提示。
+3. **跨语言命令解析与安全引用（`run-resolver`）**：
+   - **TypeScript（`.ts` / `.mts` / `.cts`）**：优先检测工作区 `node_modules/.bin/tsx`（或系统 `tsx`），其次利用本机 Node `22.18+`/`24+` 原生类型剥离执行（或结合 `ELECTRON_RUN_AS_NODE=1` 兜底执行已转译 JS/兼容脚本）；
+   - **JavaScript（`.js` / `.mjs` / `.cjs`）**：`node`（无系统 `node` 时可按需回退到 `process.execPath` + `ELECTRON_RUN_AS_NODE=1`）；
+   - **Python / Shell / 脚本**：`.py` -> `python` / `py`；`.ps1` -> `powershell -ExecutionPolicy Bypass -File`；`.sh` -> `bash`；
+   - **安全约束**：所有文件相对路径必须经 `WorkspaceFsService` 沙箱确认处于工作区内，并在注入命令前按目标 Shell（PowerShell 5.1 使用 `&` 与单引号转义内部 `''`）严格引用，严禁裸字符串拼接引发命令注入。
+4. **终端面板联动与权限边界**：
+   - 点击 Run 后自动展开 `BottomPanel` 并切换至 `Terminal` Tab，优先写入专用 **Run 终端实例**（或在多终端 Tag 中创建/复用 `Run` 会话，避免打断用户手头正在交互的 Shell）；
+   - **权限边界**：用户手动点击 ▶ 属于显式本地操作，直接通过 `Terminal` PTY 执行；而 Agent 主动运行的构建/测试命令仍必须经过 `SafetyGuard`（`pi.on("tool_call")`）三级门禁审批；
+   - **AI-Native 联动（Phase 3 衔接）**：当运行命令返回非零退出码时，后续可联动“Send Terminal Error to AI”快捷按钮，将末尾终端堆栈喂给 Agent 进行自愈修复。
+
 ---
 
 ## 5. 上下文工程与 Rules 规范设计
@@ -369,6 +391,7 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 ### Phase 2：代码检查闭环与 Diff 审查流（5~7 天，Slice 2.1–2.2 已完成 `d027b7f`..`e07b8de`，待 Slice 2.3–2.4）
 - 搭建 `packages/lsp-manager`：已落地项目级检查器（`tsc --noEmit` / `eslint`）+ `DesktopDiagnosticsService` + Monaco `setModelMarkers` 报错标红与底部 Problems 点击跳转（Slice 2.1–2.2）；下一步接通 `typescript-language-server` 实现 `definition` / `hover` / `completion`（Slice 2.3）。
 - 实现 `safety-guard.ts`（扩展 `pi.on("tool_call")` 拦截）+ `ChangeSet` + `Monaco DiffEditor` 审查模式 + `checkpoint-store.ts` 快照回滚（Slice 2.4）。
+- **可选增量切片（Slice 2.5，或并入 Phase 3 之前）**：编辑器右上角 **▶ 一键运行（Run Active File / Project Script）** 与专用 Run 终端联动（运行前自动保存、`run-resolver` 安全路径转义、Stop 中断）。
 - **验收标准**：编辑器具备真实报错标红与跳转；Agent 改代码进入待审 Diff 视图，可 Accept / Reject / 一键回滚。
 
 ### Phase 3：Trae SOLO 亮点对齐（Builder + Inline Edit + Preview + MCP，1~2 周）
@@ -407,6 +430,7 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 7. **Windows PowerShell 5.1、路径大小写与原生模块兜底**：
    - Windows 终端默认 Shell 为 PowerShell 5.1，**禁止在命令中使用 `&&`**（需改用 `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`）；
    - 所有路径比对与 URI 构造必须统一经 `@picode/protocol` 的 `normalizePathSlashes` / `isSameNormalizedPath` / `pathToFileUri` 处理；
+   - 一键运行（Run）向 Windows PowerShell 5.1 注入命令时，必须对路径做单引号转义（`''`）并使用 `&` 调用，禁止直接拼接含空格或特殊字符的未转义路径；若系统未安装全局 `node`，运行 JS/TS 时需显式规划 `ELECTRON_RUN_AS_NODE=1` 兜底与 `cwd` 隔离；
    - `node-pty` 在 `--smoke-exit` 快速退出时可能因 ConPTY 异步清理打印 `conpty_console_list_agent.js: AttachConsole failed`，只要 `ELECTRON_SMOKE_OK` 全项通过且主进程退出码为 `0` 即可视为退出竞态提示；生产环境 `before-quit` 应确保释放 PTY、FS Watcher、Diagnostics 与 Runtime 资源。
 8. **Monaco Worker 与打包路径**：在 `electron-vite` 中显式配置 Monaco Web Worker 的静态资源解析与 `MonacoEnvironment.getWorker`，避免开发环境正常、打包为生产 `.exe` 后 Worker 报错 404 导致语法校验失效。
 
