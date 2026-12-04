@@ -11,22 +11,24 @@ import {
   createMcpExtension,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import type {
-  AgentPermissionMode,
-  AgentPromptRequest,
-  AgentPromptResponse,
-  AgentStateSnapshot,
-  AgentStreamEvent,
-  ForkSessionRequest,
-  InlineEditRequest,
-  InlineEditResponse,
-  McpStateSnapshot,
-  SessionBranchMessage,
-  SessionTreeNodeItem,
-  SessionTreeSnapshot,
-  ThinkingLevel,
-  TraceRunMode,
-  UpdateAgentConfigRequest,
+import {
+  type AgentPermissionMode,
+  type AgentPromptRequest,
+  type AgentPromptResponse,
+  type AgentStateSnapshot,
+  type AgentStreamEvent,
+  type ForkSessionRequest,
+  type InlineEditRequest,
+  type InlineEditResponse,
+  type McpStateSnapshot,
+  normalizeThinkingLevel,
+  type SessionBranchMessage,
+  type SessionTreeNodeItem,
+  type SessionTreeSnapshot,
+  THINKING_LEVEL_ORDER,
+  type ThinkingLevel,
+  type TraceRunMode,
+  type UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { runPiInlineEdit } from "./inline-edit.js";
 import { createCompactAnchorExtension } from "./inline-extensions/compact-anchor.js";
@@ -156,18 +158,17 @@ function extractToolResultPreview(result: unknown): string | undefined {
   return truncatePreview(textParts.join("\n"));
 }
 
-function clampThinking(value: string | undefined): ThinkingLevel {
-  if (
-    value === "off" ||
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh"
-  ) {
-    return value;
+function extractActiveSupportedThinkingLevels(session: AgentSession): ThinkingLevel[] {
+  const model = session.model;
+  if (!model) {
+    return [...THINKING_LEVEL_ORDER];
   }
-  return "medium";
+  const available = new Set<string>(session.getAvailableThinkingLevels());
+  const ordered = THINKING_LEVEL_ORDER.filter((level) => available.has(level));
+  if (ordered.length > 0) {
+    return [...ordered];
+  }
+  return model.reasoning ? ["off", "minimal", "low", "medium", "high"] : ["off"];
 }
 
 export class PiSessionHost {
@@ -459,7 +460,7 @@ export class PiSessionHost {
         sessionManager,
         sessionStartEvent,
         ...(resolvedModel ? { model: resolvedModel } : {}),
-        thinkingLevel: clampThinking(settingsManager.getDefaultThinkingLevel()),
+        thinkingLevel: normalizeThinkingLevel(settingsManager.getDefaultThinkingLevel()),
       });
 
       return {
@@ -738,6 +739,8 @@ export class PiSessionHost {
       contextUsage = null;
     }
 
+    const supportedThinkingLevels = extractActiveSupportedThinkingLevels(session);
+
     return {
       sessionId: session.sessionId,
       cwd: this.cwd,
@@ -748,9 +751,13 @@ export class PiSessionHost {
             id: model.id,
             name: model.name || model.id,
             supportsImageInput: Boolean(model.input?.includes("image")),
+            supportedThinkingLevels,
           }
         : null,
-      thinkingLevel: clampThinking(session.thinkingLevel),
+      thinkingLevel: normalizeThinkingLevel(
+        session.thinkingLevel,
+        model?.reasoning ? "medium" : "off",
+      ),
       permissionMode: this.permissionMode,
       activeTools: session.getActiveToolNames(),
       pendingSteering: [...session.getSteeringMessages()],
@@ -763,11 +770,16 @@ export class PiSessionHost {
     const runtime = this.requireRuntime();
     const session = runtime.session;
 
+    let preferredThinking = req.thinkingLevel;
+
     if (req.provider && req.modelId) {
-      await this.settingsService.updateSettings({
+      const updatedSettings = await this.settingsService.updateSettings({
         defaultProvider: req.provider,
         defaultModel: req.modelId,
       });
+      if (preferredThinking === undefined) {
+        preferredThinking = updatedSettings.defaultThinkingLevel;
+      }
       const candidate = this.settingsService.getModelRuntime().getModel(req.provider, req.modelId);
       if (
         candidate &&
@@ -778,10 +790,14 @@ export class PiSessionHost {
     }
 
     if (req.thinkingLevel !== undefined) {
-      await this.settingsService.updateSettings({
-        defaultThinkingLevel: req.thinkingLevel,
-      });
       session.setThinkingLevel(req.thinkingLevel);
+      const effectiveLevel = normalizeThinkingLevel(session.thinkingLevel, req.thinkingLevel);
+      await this.settingsService.updateSettings({
+        defaultThinkingLevel: effectiveLevel,
+      });
+    } else if (preferredThinking !== undefined) {
+      // Re-apply latest settings preference after model switch so session.settingsManager cache cannot lag.
+      session.setThinkingLevel(preferredThinking);
     }
 
     if (req.permissionMode !== undefined) {

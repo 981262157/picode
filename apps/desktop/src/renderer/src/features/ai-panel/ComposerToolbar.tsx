@@ -2,7 +2,6 @@ import type {
   AgentPermissionMode,
   AgentStateSnapshot,
   SettingsState,
-  ThinkingLevel,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import {
@@ -22,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import type { SettingsTab } from "../../stores/settings-store";
 import { ModelPickerPopover } from "./ModelPickerPopover";
+import { resolveToolbarThinkingState } from "./thinking-display";
 
 type OpenToolbarMenu = "permission" | "model" | null;
 
@@ -73,11 +73,15 @@ export function ComposerToolbar({
   }, [openMenu]);
 
   const permissionMode: AgentPermissionMode = agentState?.permissionMode ?? "ask";
-  const activeProviderId = agentState?.activeModel?.provider ?? settings?.defaultProvider ?? null;
-  const activeModelId = agentState?.activeModel?.id ?? settings?.defaultModel ?? null;
-  const thinkingLevel: ThinkingLevel =
-    settings?.defaultThinkingLevel ?? agentState?.thinkingLevel ?? "medium";
-  const effectiveThinkingLevel: ThinkingLevel = agentState?.thinkingLevel ?? thinkingLevel;
+  const {
+    activeProviderId,
+    activeModelId,
+    supportedThinkingLevels,
+    requestedThinkingLevel,
+    effectiveThinkingLevel,
+    thinkingUnsupported,
+    showsAdaptedHint,
+  } = resolveToolbarThinkingState(agentState, settings);
 
   const activeModelDisplay =
     agentState?.activeModel?.name ||
@@ -163,10 +167,12 @@ export function ComposerToolbar({
         <button
           type="button"
           data-testid="chat-model-picker-btn"
+          data-provider-id={activeProviderId ?? ""}
+          data-model-id={activeModelId ?? ""}
           aria-expanded={openMenu === "model"}
           title={
             activeProviderId && activeModelId
-              ? `${activeProviderId}/${activeModelId} (${thinkingLevel})`
+              ? `${activeProviderId}/${activeModelId} (${effectiveThinkingLevel})`
               : activeModelDisplay
           }
           onClick={() => setOpenMenu((prev) => (prev === "model" ? null : "model"))}
@@ -275,8 +281,11 @@ export function ComposerToolbar({
           providers={settings?.providers ?? []}
           activeProviderId={activeProviderId}
           activeModelId={activeModelId}
-          thinkingLevel={thinkingLevel}
+          supportedThinkingLevels={supportedThinkingLevels}
           effectiveThinkingLevel={effectiveThinkingLevel}
+          requestedThinkingLevel={requestedThinkingLevel}
+          thinkingUnsupported={thinkingUnsupported}
+          showsAdaptedHint={showsAdaptedHint}
           contextUsage={agentState?.contextUsage}
           onSelectModel={(provider, modelId) => void onUpdateConfig({ provider, modelId })}
           onSelectThinking={(level) => void onUpdateConfig({ thinkingLevel: level })}

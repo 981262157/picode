@@ -1,20 +1,23 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
-import type {
-  AgentPermissionMode,
-  AuthSource,
-  DeleteCustomProviderRequest,
-  ProviderModelSummary,
-  ProviderStatusInfo,
-  SaveProviderConfigRequest,
-  SettingsState,
-  TestProviderConnectionRequest,
-  TestProviderConnectionResult,
-  ThinkingLevel,
-  UiLocale,
-  UiTheme,
-  UpdateSettingsRequest,
+import {
+  type AgentPermissionMode,
+  type AuthSource,
+  type DeleteCustomProviderRequest,
+  normalizeThinkingLevel,
+  type ProviderModelSummary,
+  type ProviderStatusInfo,
+  type SaveProviderConfigRequest,
+  type SettingsState,
+  type TestProviderConnectionRequest,
+  type TestProviderConnectionResult,
+  THINKING_LEVEL_ORDER,
+  type ThinkingLevel,
+  type UiLocale,
+  type UiTheme,
+  type UpdateSettingsRequest,
 } from "@picode/protocol";
 
 export interface SecretEncryptor {
@@ -45,6 +48,7 @@ interface CustomModelConfig {
   name?: string;
   api?: string;
   reasoning?: boolean;
+  thinkingLevelMap?: Parameters<typeof getSupportedThinkingLevels>[0]["thinkingLevelMap"];
   input?: Array<"text" | "image">;
   cost?: {
     input: number;
@@ -126,18 +130,12 @@ function writeJsonFileSecure(filePath: string, data: unknown, restrictedMode = f
   });
 }
 
-function clampThinkingLevel(value: string | undefined): ThinkingLevel {
-  if (
-    value === "off" ||
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh"
-  ) {
-    return value;
-  }
-  return DEFAULT_THINKING_LEVEL;
+function extractSupportedThinkingLevels(
+  model: Parameters<typeof getSupportedThinkingLevels>[0],
+): ThinkingLevel[] {
+  const supportedSet = new Set<string>(getSupportedThinkingLevels(model));
+  const ordered = THINKING_LEVEL_ORDER.filter((level) => supportedSet.has(level));
+  return ordered.length > 0 ? [...ordered] : ["off"];
 }
 
 export class SettingsCenterService {
@@ -363,6 +361,7 @@ export class SettingsCenterService {
         api: String(m.api),
         baseUrl: m.baseUrl || "",
         reasoning: Boolean(m.reasoning),
+        supportedThinkingLevels: extractSupportedThinkingLevels(m),
         contextWindow: Math.max(1, m.contextWindow || 128000),
         maxTokens: Math.max(1, m.maxTokens || 8192),
       }));
@@ -421,7 +420,10 @@ export class SettingsCenterService {
       locale: this.preferences.locale,
       defaultProvider: this.settingsManager.getDefaultProvider() ?? null,
       defaultModel: this.settingsManager.getDefaultModel() ?? null,
-      defaultThinkingLevel: clampThinkingLevel(this.settingsManager.getDefaultThinkingLevel()),
+      defaultThinkingLevel: normalizeThinkingLevel(
+        this.settingsManager.getDefaultThinkingLevel(),
+        DEFAULT_THINKING_LEVEL,
+      ),
       compactionEnabled: compaction.enabled,
       compactionReserveTokens: compaction.reserveTokens ?? DEFAULT_RESERVE_TOKENS,
       compactionKeepRecentTokens: compaction.keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS,
@@ -496,6 +498,7 @@ export class SettingsCenterService {
               name: m.name || m.id,
               api: nextEntry.api,
               reasoning: Boolean(m.reasoning),
+              ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
               input: m.input?.includes("image") ? ["text", "image"] : ["text"],
               cost: m.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
               contextWindow: m.contextWindow || 128000,

@@ -33,6 +33,7 @@ function createBaseSettingsState(overrides?: Partial<SettingsState>): SettingsSt
             api: "openai-responses",
             baseUrl: "https://api.openai.com/v1",
             reasoning: false,
+            supportedThinkingLevels: ["off"],
             contextWindow: 128000,
             maxTokens: 16384,
           },

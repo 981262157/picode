@@ -1,4 +1,4 @@
-import type { PicodeBridge } from "@picode/protocol";
+import type { PicodeBridge, ThinkingLevel } from "@picode/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "./chat-store";
 
@@ -14,8 +14,9 @@ describe("useChatStore (Slice 1.5)", () => {
           id: "gpt-4.1-mini",
           name: "GPT-4.1 mini",
           supportsImageInput: true,
+          supportedThinkingLevels: ["off"] as ThinkingLevel[],
         },
-        thinkingLevel: "medium" as const,
+        thinkingLevel: "off" as const,
         permissionMode: "ask" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
@@ -36,8 +37,9 @@ describe("useChatStore (Slice 1.5)", () => {
           id: "gpt-4.1-mini",
           name: "GPT-4.1 mini",
           supportsImageInput: true,
+          supportedThinkingLevels: ["off"] as ThinkingLevel[],
         },
-        thinkingLevel: "medium" as const,
+        thinkingLevel: "off" as const,
         permissionMode: "ask" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
@@ -56,12 +58,26 @@ describe("useChatStore (Slice 1.5)", () => {
                 id: req.modelId,
                 name: req.modelId,
                 supportsImageInput: true,
+                supportedThinkingLevels: [
+                  "off",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                ] as ThinkingLevel[],
               }
             : {
                 provider: "openai",
                 id: "gpt-4.1-mini",
                 name: "GPT-4.1 mini",
                 supportsImageInput: true,
+                supportedThinkingLevels: [
+                  "off",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                ] as ThinkingLevel[],
               },
         thinkingLevel: req.thinkingLevel ?? ("medium" as const),
         permissionMode: req.permissionMode ?? ("ask" as const),

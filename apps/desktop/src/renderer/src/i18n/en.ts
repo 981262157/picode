@@ -141,6 +141,7 @@ export const enMessages = {
     defaultProviderLabel: "Default Provider",
     defaultModelLabel: "Default Model",
     thinkingLevelLabel: "Default Thinking Level",
+    thinkingSupportedLevelsLabel: (levels: string) => `Supported by model: ${levels}`,
     compactionEnabledLabel: "Enable Automatic Context Compaction",
     compactionEnabledDesc: "Automatically summarize older turns before exceeding context limits.",
     reserveTokensLabel: "Reserve Tokens",
@@ -237,9 +238,9 @@ export const enMessages = {
     selectModel: "Select Model",
     modelsPopoverTitle: "Models",
     thinkingEffortLabel: "Thinking",
-    thinkingNonReasoningHint:
-      "Preference saved; active when a reasoning-capable model is selected.",
-    thinkingClampedHint: (level: string) => `Current model caps thinking level at "${level}".`,
+    thinkingUnsupportedHint: "Reasoning / thinking depth is not supported by this model.",
+    thinkingAdaptedHint: (requested: string, effective: string) =>
+      `Saved default "${requested}" is unsupported here; active level is "${effective}".`,
     readyModelsSection: "Ready Models",
     mentionTitle: "Context Mentions (@)",
     mentionProblemsLabel: "@problems",

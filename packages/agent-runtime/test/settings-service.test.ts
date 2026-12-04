@@ -195,4 +195,57 @@ describe("Slice 1.4 SettingsCenterService", () => {
       await server.close();
     }
   });
+
+  it("exposes per-model supportedThinkingLevels and preserves max thinking level", async () => {
+    const agentDir = makeTempDir("picode-settings-thinking-");
+    const encryptor = createXorTestEncryptor();
+    const svc1 = await SettingsCenterService.create({ agentDir, encryptor });
+
+    await svc1.saveProviderConfig({
+      providerId: "custom-think",
+      providerName: "Custom Think",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      api: "openai-completions",
+      apiKey: "sk-custom-think",
+      customModels: [
+        { id: "reasoner-a", name: "Reasoner A", reasoning: true },
+        { id: "chat-b", name: "Chat B", reasoning: false },
+      ],
+    });
+    await svc1.updateSettings({ defaultThinkingLevel: "max" });
+
+    const svc2 = await SettingsCenterService.create({ agentDir, encryptor });
+    const state = await svc2.getState();
+
+    expect(state.defaultThinkingLevel).toBe("max");
+
+    const deepseek = state.providers.find((p) => p.id === "deepseek");
+    const deepseekPro = deepseek?.models.find((m) => m.id === "deepseek-v4-pro");
+    expect(deepseekPro?.supportedThinkingLevels).toEqual(["off", "high", "max"]);
+
+    const openai = state.providers.find((p) => p.id === "openai");
+    const gpt41Mini = openai?.models.find((m) => m.id === "gpt-4.1-mini");
+    expect(gpt41Mini?.supportedThinkingLevels).toEqual(["off"]);
+
+    // Overriding protocol API on built-in provider must preserve thinkingLevelMap
+    const updatedBuiltin = await svc2.saveProviderConfig({
+      providerId: "openai",
+      baseUrl: "http://127.0.0.1:9999/v1",
+      api: "openai-completions",
+    });
+    const openaiUpdated = updatedBuiltin.providers.find((p) => p.id === "openai");
+    expect(
+      openaiUpdated?.models.find((m) => m.id === "gpt-6.2-sol")?.supportedThinkingLevels,
+    ).toEqual(["low", "medium", "high", "xhigh", "max"]);
+
+    const custom = state.providers.find((p) => p.id === "custom-think");
+    expect(custom?.models.find((m) => m.id === "reasoner-a")?.supportedThinkingLevels).toEqual([
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+    ]);
+    expect(custom?.models.find((m) => m.id === "chat-b")?.supportedThinkingLevels).toEqual(["off"]);
+  });
 });

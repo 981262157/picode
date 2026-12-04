@@ -1,9 +1,13 @@
-import type { ThinkingLevel } from "@picode/protocol";
+import {
+  clampThinkingToSupported,
+  THINKING_LEVEL_ORDER,
+  type ThinkingLevel,
+} from "@picode/protocol";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../i18n";
+import { useChatStore } from "../../stores/chat-store";
 import { useSettingsStore } from "../../stores/settings-store";
-
-const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+import { formatSupportedLevelsSummary } from "../ai-panel/thinking-display";
 
 export function ModelsTab() {
   const t = useI18n();
@@ -36,6 +40,12 @@ export function ModelsTab() {
 
   const selectedProvider = providers.find((p) => p.id === providerId) ?? providers[0];
   const models = selectedProvider?.models ?? [];
+  const selectedModel = models.find((m) => m.id === modelId) ?? models[0];
+  const supportedLevels: readonly ThinkingLevel[] =
+    selectedModel?.supportedThinkingLevels && selectedModel.supportedThinkingLevels.length > 0
+      ? selectedModel.supportedThinkingLevels
+      : THINKING_LEVEL_ORDER;
+  const effectiveDefaultThinking = clampThinkingToSupported(supportedLevels, thinkingLevel);
 
   useEffect(() => {
     if (!settings) return;
@@ -52,7 +62,23 @@ export function ModelsTab() {
   const handleProviderChange = (nextId: string) => {
     setProviderId(nextId);
     const nextModels = providers.find((p) => p.id === nextId)?.models ?? [];
-    setModelId(nextModels[0]?.id ?? "");
+    const nextModel = nextModels[0];
+    setModelId(nextModel?.id ?? "");
+    const nextLevels =
+      nextModel?.supportedThinkingLevels && nextModel.supportedThinkingLevels.length > 0
+        ? nextModel.supportedThinkingLevels
+        : THINKING_LEVEL_ORDER;
+    setThinkingLevel((prev) => clampThinkingToSupported(nextLevels, prev));
+  };
+
+  const handleModelChange = (nextModelId: string) => {
+    setModelId(nextModelId);
+    const nextModel = models.find((m) => m.id === nextModelId);
+    const nextLevels =
+      nextModel?.supportedThinkingLevels && nextModel.supportedThinkingLevels.length > 0
+        ? nextModel.supportedThinkingLevels
+        : THINKING_LEVEL_ORDER;
+    setThinkingLevel((prev) => clampThinkingToSupported(nextLevels, prev));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -61,11 +87,12 @@ export function ModelsTab() {
     await updateSettings({
       ...(providerId ? { defaultProvider: providerId } : {}),
       ...(modelId ? { defaultModel: modelId } : {}),
-      defaultThinkingLevel: thinkingLevel,
+      defaultThinkingLevel: effectiveDefaultThinking,
       compactionEnabled,
       compactionReserveTokens: Math.max(1024, Math.floor(reserveTokens || 16384)),
       compactionKeepRecentTokens: Math.max(512, Math.floor(keepRecentTokens || 20000)),
     });
+    await useChatStore.getState().hydrateAgentState();
     setSavedNotice(true);
   };
 
@@ -98,7 +125,7 @@ export function ModelsTab() {
           <select
             data-testid="default-model-select"
             value={modelId}
-            onChange={(e) => setModelId(e.target.value)}
+            onChange={(e) => handleModelChange(e.target.value)}
             className="w-full rounded-[3px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] px-2.5 py-1.5 text-xs text-[var(--pc-text-bright)] outline-none focus:border-[var(--pc-accent)]"
           >
             {models.map((m) => (
@@ -116,16 +143,20 @@ export function ModelsTab() {
         </span>
         <select
           data-testid="default-thinking-select"
-          value={thinkingLevel}
+          value={effectiveDefaultThinking}
+          disabled={supportedLevels.length <= 1}
           onChange={(e) => setThinkingLevel(e.target.value as ThinkingLevel)}
-          className="w-full rounded-[3px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] px-2.5 py-1.5 text-xs text-[var(--pc-text-bright)] outline-none focus:border-[var(--pc-accent)]"
+          className="w-full rounded-[3px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] px-2.5 py-1.5 text-xs text-[var(--pc-text-bright)] outline-none focus:border-[var(--pc-accent)] disabled:opacity-60"
         >
-          {THINKING_LEVELS.map((level) => (
+          {supportedLevels.map((level) => (
             <option key={level} value={level}>
               {level}
             </option>
           ))}
         </select>
+        <span className="mt-1 block text-[11px] text-[var(--pc-text-muted)]">
+          {t.settings.thinkingSupportedLevelsLabel(formatSupportedLevelsSummary(supportedLevels))}
+        </span>
       </label>
 
       <div className="space-y-3 rounded-[4px] border border-[var(--pc-border)] bg-[var(--pc-bg-surface)] p-3">

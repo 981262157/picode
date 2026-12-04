@@ -56,6 +56,7 @@ export const AgentActiveModelSchema = Type.Object({
   id: Type.String(),
   name: Type.String(),
   supportsImageInput: Type.Boolean(),
+  supportedThinkingLevels: Type.Array(ThinkingLevelSchema),
 });
 export type AgentActiveModel = Static<typeof AgentActiveModelSchema>;
 

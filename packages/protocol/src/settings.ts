@@ -13,8 +13,54 @@ export const ThinkingLevelSchema = Type.Union([
   Type.Literal("medium"),
   Type.Literal("high"),
   Type.Literal("xhigh"),
+  Type.Literal("max"),
 ]);
 export type ThinkingLevel = Static<typeof ThinkingLevelSchema>;
+
+export const THINKING_LEVEL_ORDER: readonly ThinkingLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+/** Validate and normalize an untrusted thinking level string onto the known enum. */
+export function normalizeThinkingLevel(
+  value: string | undefined | null,
+  fallback: ThinkingLevel = "medium",
+): ThinkingLevel {
+  if (value && (THINKING_LEVEL_ORDER as readonly string[]).includes(value)) {
+    return value as ThinkingLevel;
+  }
+  return fallback;
+}
+
+/**
+ * Clamp a requested thinking level onto the set supported by a specific model,
+ * matching Pi SDK's upward-then-downward resolution semantics.
+ */
+export function clampThinkingToSupported(
+  supportedLevels: readonly ThinkingLevel[],
+  requested: ThinkingLevel,
+): ThinkingLevel {
+  if (supportedLevels.length === 0) return "off";
+  const supported = new Set<ThinkingLevel>(supportedLevels);
+  if (supported.has(requested)) return requested;
+  const idx = THINKING_LEVEL_ORDER.indexOf(requested);
+  if (idx === -1) return supportedLevels[0] ?? "off";
+  for (let i = idx + 1; i < THINKING_LEVEL_ORDER.length; i += 1) {
+    const candidate = THINKING_LEVEL_ORDER[i];
+    if (candidate && supported.has(candidate)) return candidate;
+  }
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    const candidate = THINKING_LEVEL_ORDER[i];
+    if (candidate && supported.has(candidate)) return candidate;
+  }
+  return supportedLevels[0] ?? "off";
+}
 
 export const AuthSourceSchema = Type.Union([
   Type.Literal("stored"),
@@ -33,6 +79,7 @@ export const ProviderModelSummarySchema = Type.Object({
   api: Type.String({ minLength: 1 }),
   baseUrl: Type.String(),
   reasoning: Type.Boolean(),
+  supportedThinkingLevels: Type.Array(ThinkingLevelSchema),
   contextWindow: Type.Integer({ minimum: 1 }),
   maxTokens: Type.Integer({ minimum: 1 }),
 });

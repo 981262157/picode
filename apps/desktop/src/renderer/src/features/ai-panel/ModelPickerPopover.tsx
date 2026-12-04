@@ -1,21 +1,17 @@
 import type { AgentContextUsage, ProviderStatusInfo, ThinkingLevel } from "@picode/protocol";
 import { Check, ChevronRight, ExternalLink, Lock, Sparkles } from "lucide-react";
 import { useI18n } from "../../i18n";
-
-const THINKING_LEVEL_OPTIONS: ReadonlyArray<{ value: ThinkingLevel; label: string }> = [
-  { value: "off", label: "Off" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "XHigh" },
-];
+import { formatSupportedLevelsSummary, THINKING_LEVEL_LABELS } from "./thinking-display";
 
 interface ModelPickerPopoverProps {
   providers: ProviderStatusInfo[];
   activeProviderId: string | null;
   activeModelId: string | null;
-  thinkingLevel: ThinkingLevel;
-  effectiveThinkingLevel?: ThinkingLevel;
+  supportedThinkingLevels: ThinkingLevel[];
+  effectiveThinkingLevel: ThinkingLevel;
+  requestedThinkingLevel: ThinkingLevel;
+  thinkingUnsupported: boolean;
+  showsAdaptedHint: boolean;
   contextUsage: AgentContextUsage | null | undefined;
   onSelectModel: (providerId: string, modelId: string) => void;
   onSelectThinking: (level: ThinkingLevel) => void;
@@ -60,8 +56,11 @@ export function ModelPickerPopover({
   providers,
   activeProviderId,
   activeModelId,
-  thinkingLevel,
+  supportedThinkingLevels,
   effectiveThinkingLevel,
+  requestedThinkingLevel,
+  thinkingUnsupported,
+  showsAdaptedHint,
   contextUsage,
   onSelectModel,
   onSelectThinking,
@@ -71,14 +70,8 @@ export function ModelPickerPopover({
   const t = useI18n();
   const readyProviders = providers.filter((p) => p.hasKey && p.models.length > 0);
   const unconfiguredProviders = providers.filter((p) => !p.hasKey);
-  const currentModelInfo = readyProviders
-    .flatMap((p) => p.models.map((m) => ({ provider: p.id, model: m })))
-    .find((item) => item.provider === activeProviderId && item.model.id === activeModelId);
-  const modelIsNonReasoning = Boolean(currentModelInfo && !currentModelInfo.model.reasoning);
-  const effectiveDiffersFromSelected =
-    Boolean(effectiveThinkingLevel) &&
-    effectiveThinkingLevel !== thinkingLevel &&
-    !modelIsNonReasoning;
+  const chipLevels: ThinkingLevel[] =
+    supportedThinkingLevels.length > 0 ? supportedThinkingLevels : ["off"];
 
   return (
     <div
@@ -101,38 +94,59 @@ export function ModelPickerPopover({
           <span className="shrink-0 whitespace-nowrap text-[10px] text-[var(--pc-text-muted)]">
             {t.chat.thinkingEffortLabel}
           </span>
-          <div className="flex shrink-0 items-center gap-0.5 rounded-[4px] bg-[var(--pc-bg-input)] p-0.5">
-            {THINKING_LEVEL_OPTIONS.map((opt) => {
-              const active =
-                thinkingLevel === opt.value || (thinkingLevel === "minimal" && opt.value === "low");
+          <div
+            data-testid="thinking-chips-group"
+            data-supported-levels={chipLevels.join(",")}
+            data-effective-level={effectiveThinkingLevel}
+            className="flex shrink-0 items-center gap-0.5 rounded-[4px] bg-[var(--pc-bg-input)] p-0.5"
+          >
+            {chipLevels.map((level) => {
+              const active = effectiveThinkingLevel === level;
+              const lockedOff = thinkingUnsupported && level === "off";
               return (
                 <button
-                  key={opt.value}
+                  key={level}
                   type="button"
-                  data-testid={`thinking-chip-${opt.value}`}
+                  disabled={lockedOff}
+                  data-testid={`thinking-chip-${level}`}
                   aria-pressed={active}
-                  onClick={() => onSelectThinking(opt.value)}
-                  className={`cursor-pointer whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-[10px] transition-colors select-none ${
+                  onClick={() => {
+                    if (!lockedOff) {
+                      onSelectThinking(level);
+                    }
+                  }}
+                  className={`whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-[10px] transition-colors select-none ${
+                    lockedOff ? "cursor-default opacity-75" : "cursor-pointer"
+                  } ${
                     active
                       ? "bg-[var(--pc-accent)] font-medium text-white shadow-sm"
                       : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
                   }`}
                 >
-                  {opt.label}
+                  {THINKING_LEVEL_LABELS[level]}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {modelIsNonReasoning && thinkingLevel !== "off" && (
-          <p className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]">
-            {t.chat.thinkingNonReasoningHint}
+        {thinkingUnsupported && (
+          <p
+            data-testid="thinking-unsupported-hint"
+            className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]"
+          >
+            {t.chat.thinkingUnsupportedHint}
           </p>
         )}
-        {effectiveDiffersFromSelected && effectiveThinkingLevel && (
-          <p className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]">
-            {t.chat.thinkingClampedHint(effectiveThinkingLevel)}
+        {showsAdaptedHint && (
+          <p
+            data-testid="thinking-adapted-hint"
+            className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]"
+          >
+            {t.chat.thinkingAdaptedHint(
+              THINKING_LEVEL_LABELS[requestedThinkingLevel],
+              THINKING_LEVEL_LABELS[effectiveThinkingLevel],
+            )}
           </p>
         )}
       </div>
@@ -192,7 +206,10 @@ export function ModelPickerPopover({
                       />
                       <span className="truncate font-medium">{model.name || model.id}</span>
                       {model.reasoning && (
-                        <span className="shrink-0 rounded-[3px] bg-[var(--pc-bg-surface)] px-1 py-0 text-[9px] text-[var(--pc-text-muted)]">
+                        <span
+                          title={formatSupportedLevelsSummary(model.supportedThinkingLevels)}
+                          className="shrink-0 rounded-[3px] bg-[var(--pc-bg-surface)] px-1 py-0 text-[9px] text-[var(--pc-text-muted)]"
+                        >
                           {t.chat.reasoningBadge}
                         </span>
                       )}

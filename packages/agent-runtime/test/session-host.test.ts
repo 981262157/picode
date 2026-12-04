@@ -339,4 +339,40 @@ describe("Slice 1.5 PiSessionHost & steering adapter", () => {
       await server.close();
     }
   });
+
+  it("reports real supportedThinkingLevels and preserves max level on deepseek-v4-pro", async () => {
+    const agentDir = makeTempDir("picode-host-thinking-agent-");
+    const ws = makeTempDir("picode-host-thinking-ws-");
+
+    const settingsService = await SettingsCenterService.create({ agentDir, cwd: ws });
+    await settingsService.saveProviderConfig({
+      providerId: "deepseek",
+      apiKey: "sk-mock-deepseek-1234",
+    });
+
+    const host = await PiSessionHost.create({
+      settingsService,
+      agentDir,
+      cwd: ws,
+    });
+
+    try {
+      const switched = await host.updateConfig({
+        provider: "deepseek",
+        modelId: "deepseek-v4-pro",
+      });
+      expect(switched.activeModel?.id).toBe("deepseek-v4-pro");
+      expect(switched.activeModel?.supportedThinkingLevels).toEqual(["off", "high", "max"]);
+
+      const maxState = await host.updateConfig({ thinkingLevel: "max" });
+      expect(maxState.thinkingLevel).toBe("max");
+      expect((await settingsService.getState()).defaultThinkingLevel).toBe("max");
+
+      const clampedState = await host.updateConfig({ thinkingLevel: "low" });
+      expect(clampedState.thinkingLevel).toBe("high");
+      expect((await settingsService.getState()).defaultThinkingLevel).toBe("high");
+    } finally {
+      await host.dispose();
+    }
+  });
 });

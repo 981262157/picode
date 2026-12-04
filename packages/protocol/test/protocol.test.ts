@@ -9,6 +9,7 @@ import {
   ContextPackResultSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
+  clampThinkingToSupported,
   DeleteMcpServerRequestSchema,
   DiagnosticItemSchema,
   DiagnosticsSnapshotSchema,
@@ -26,6 +27,7 @@ import {
   LspHoverResultSchema,
   McpStateSnapshotSchema,
   normalizePathSlashes,
+  normalizeThinkingLevel,
   PendingApprovalSchema,
   PingRequestSchema,
   PreviewBoundsSchema,
@@ -133,8 +135,9 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
           id: "gpt-4.1-mini",
           name: "GPT-4.1 mini",
           supportsImageInput: true,
+          supportedThinkingLevels: ["off"],
         },
-        thinkingLevel: "medium",
+        thinkingLevel: "off",
         permissionMode: "ask",
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
@@ -146,10 +149,16 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
       validateSchema(UpdateAgentConfigRequestSchema, {
         provider: "anthropic",
         modelId: "claude-sonnet-4",
-        thinkingLevel: "high",
+        thinkingLevel: "max",
         permissionMode: "auto",
       }).ok,
     ).toBe(true);
+
+    expect(normalizeThinkingLevel("max")).toBe("max");
+    expect(normalizeThinkingLevel("bogus", "high")).toBe("high");
+    expect(clampThinkingToSupported(["off", "high", "max"], "low")).toBe("high");
+    expect(clampThinkingToSupported(["off", "high", "max"], "xhigh")).toBe("max");
+    expect(clampThinkingToSupported(["minimal", "high"], "max")).toBe("high");
   });
 
   it("validates workspace and filesystem operation schemas", () => {
@@ -264,7 +273,18 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
             authSource: "runtime",
             baseUrlOverride: null,
             defaultApi: "openai-responses",
-            models: [],
+            models: [
+              {
+                id: "gpt-4.1-mini",
+                name: "GPT-4.1 mini",
+                api: "openai-responses",
+                baseUrl: "https://api.openai.com/v1",
+                reasoning: false,
+                supportedThinkingLevels: ["off"],
+                contextWindow: 128000,
+                maxTokens: 16384,
+              },
+            ],
           },
         ],
       }).ok,

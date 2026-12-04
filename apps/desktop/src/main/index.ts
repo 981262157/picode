@@ -1367,60 +1367,103 @@ async function runSmokeVerification(
 
     const composerSmoke = await win.webContents.executeJavaScript(`
       (async () => {
-        const deadline = Date.now() + 8000;
+        const waitFor = async (predicate, timeoutMs = 8000) => {
+          const until = Date.now() + timeoutMs;
+          while (Date.now() < until) {
+            if (predicate()) return true;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          return Boolean(predicate());
+        };
 
         // 1) Permission popover switch (ask -> auto -> ask)
         document.querySelector('[data-testid="chat-permission-btn"]')?.click();
-        while (!document.querySelector('[data-testid="chat-permission-popover"]') && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const sawPermPopover = Boolean(document.querySelector('[data-testid="chat-permission-popover"]'));
+        const sawPermPopover = await waitFor(() => Boolean(document.querySelector('[data-testid="chat-permission-popover"]')));
         document.querySelector('[data-testid="permission-option"][data-mode="auto"]')?.click();
-        while (document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") !== "auto" && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const switchedToAuto = document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") === "auto";
+        const switchedToAuto = await waitFor(
+          () => document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") === "auto",
+        );
         document.querySelector('[data-testid="chat-permission-btn"]')?.click();
-        while (!document.querySelector('[data-testid="chat-permission-popover"]') && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
+        await waitFor(() => Boolean(document.querySelector('[data-testid="chat-permission-popover"]')));
         document.querySelector('[data-testid="permission-option"][data-mode="ask"]')?.click();
-        while (document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") !== "ask" && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
+        await waitFor(
+          () => document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") === "ask",
+        );
 
-        // 2) Antigravity-style Model Picker popover + Thinking Level chips
+        // 2) Model Picker popover + Thinking Level chips on default reasoning model (chat-latest)
         document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
-        while (!document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const sawModelPopover = Boolean(document.querySelector('[data-testid="chat-model-popover"]'));
+        const sawModelPopover = await waitFor(() => Boolean(document.querySelector('[data-testid="chat-model-popover"]')));
+        const initialSupportedLevels =
+          document.querySelector('[data-testid="thinking-chips-group"]')?.getAttribute("data-supported-levels") ?? "";
+
         const highChip = document.querySelector('[data-testid="thinking-chip-high"]');
         if (highChip instanceof HTMLElement) highChip.click();
-        while (document.querySelector('[data-testid="thinking-chip-high"]')?.getAttribute("aria-pressed") !== "true" && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const thinkingSwitchedHigh = document.querySelector('[data-testid="thinking-chip-high"]')?.getAttribute("aria-pressed") === "true";
+        const thinkingSwitchedHigh = await waitFor(
+          () => document.querySelector('[data-testid="thinking-chip-high"]')?.getAttribute("aria-pressed") === "true",
+        );
         const medChip = document.querySelector('[data-testid="thinking-chip-medium"]');
         if (medChip instanceof HTMLElement) medChip.click();
-        while (document.querySelector('[data-testid="thinking-chip-medium"]')?.getAttribute("aria-pressed") !== "true" && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
+        await waitFor(
+          () => document.querySelector('[data-testid="thinking-chip-medium"]')?.getAttribute("aria-pressed") === "true",
+        );
+
+        // 3) Switch to gpt-6.2-sol -> exposes "max" and omits "off"
+        const maxModelItem = document.querySelector('[data-testid="model-picker-item"][data-provider="openai"][data-model="gpt-6.2-sol"]');
+        if (maxModelItem instanceof HTMLElement) maxModelItem.click();
+        await waitFor(
+          () =>
+            !document.querySelector('[data-testid="chat-model-popover"]') &&
+            document.querySelector('[data-testid="chat-model-picker-btn"]')?.getAttribute("data-model-id") === "gpt-6.2-sol",
+        );
+        document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
+        await waitFor(() => Boolean(document.querySelector('[data-testid="chat-model-popover"]')));
+        const maxModelSupported =
+          document.querySelector('[data-testid="thinking-chips-group"]')?.getAttribute("data-supported-levels") ?? "";
+        const maxChip = document.querySelector('[data-testid="thinking-chip-max"]');
+        if (maxChip instanceof HTMLElement) maxChip.click();
+        const thinkingSwitchedMax = await waitFor(
+          () => document.querySelector('[data-testid="thinking-chip-max"]')?.getAttribute("aria-pressed") === "true",
+        );
+
+        // 4) Switch to non-reasoning model (gpt-4.1-mini) -> shows only "off" + unsupported hint
+        const nonReasoningItem = document.querySelector('[data-testid="model-picker-item"][data-provider="openai"][data-model="gpt-4.1-mini"]');
+        if (nonReasoningItem instanceof HTMLElement) nonReasoningItem.click();
+        await waitFor(
+          () =>
+            !document.querySelector('[data-testid="chat-model-popover"]') &&
+            document.querySelector('[data-testid="chat-model-picker-btn"]')?.getAttribute("data-model-id") === "gpt-4.1-mini",
+        );
+        document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
+        await waitFor(() => Boolean(document.querySelector('[data-testid="chat-model-popover"]')));
+        const nonReasoningSupported =
+          document.querySelector('[data-testid="thinking-chips-group"]')?.getAttribute("data-supported-levels") ?? "";
+        const sawNonReasoningHint = Boolean(document.querySelector('[data-testid="thinking-unsupported-hint"]'));
+
+        // 5) Restore gpt-6.2-sol cleanly
         const modelItems = Array.from(document.querySelectorAll('[data-testid="model-picker-item"]'));
         const hasConfiguredModels = modelItems.some((el) => el.getAttribute("data-provider") === "openai");
-        const targetItem = modelItems.find((el) => el.getAttribute("data-provider") === "openai" && el.getAttribute("data-active") !== "true") ?? modelItems.find((el) => el.getAttribute("data-provider") === "openai");
+        const targetItem =
+          document.querySelector('[data-testid="model-picker-item"][data-provider="openai"][data-model="gpt-6.2-sol"]') ??
+          modelItems.find((el) => el.getAttribute("data-provider") === "openai" && el.getAttribute("data-active") !== "true");
         const pickedModelId = targetItem?.getAttribute("data-model") ?? null;
         if (targetItem instanceof HTMLElement) targetItem.click();
-        while (document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const modelPopoverClosedAfterPick = !document.querySelector('[data-testid="chat-model-popover"]');
+        const modelPopoverClosedAfterPick = await waitFor(
+          () =>
+            !document.querySelector('[data-testid="chat-model-popover"]') &&
+            (!pickedModelId ||
+              document.querySelector('[data-testid="chat-model-picker-btn"]')?.getAttribute("data-model-id") === pickedModelId),
+        );
 
         return {
           sawPermPopover,
           switchedToAuto,
           sawModelPopover,
+          initialSupportedLevels,
+          maxModelSupported,
+          thinkingSwitchedMax,
           thinkingSwitchedHigh,
+          nonReasoningSupported,
+          sawNonReasoningHint,
           hasConfiguredModels,
           pickedModelId,
           modelPopoverClosedAfterPick,
@@ -1946,7 +1989,11 @@ async function runSmokeVerification(
       composerSmoke.sawPermPopover &&
       composerSmoke.switchedToAuto &&
       composerSmoke.sawModelPopover &&
+      composerSmoke.maxModelSupported === "low,medium,high,xhigh,max" &&
+      composerSmoke.thinkingSwitchedMax &&
       composerSmoke.thinkingSwitchedHigh &&
+      composerSmoke.nonReasoningSupported === "off" &&
+      composerSmoke.sawNonReasoningHint &&
       composerSmoke.hasConfiguredModels &&
       composerSmoke.modelPopoverClosedAfterPick &&
       builderSmoke.sawMentionPopover &&
