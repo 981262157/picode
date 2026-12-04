@@ -638,6 +638,177 @@ async function runSmokeVerification(
       })()
     `);
 
+    // Verify Slice 2.3 live LSP: hover, completion, F12 cross-file definition, and unsaved live diagnostics
+    const lspPrep = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 15000;
+        await window.picodeBridge.writeFile({
+          relPath: "lsp-entry.ts",
+          content: 'import { greetSmoke } from "./helper.js";\\ngreetSmoke("pi");\\n',
+        });
+
+        while (!document.querySelector('[data-relpath="lsp-entry.ts"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        document.querySelector('[data-relpath="lsp-entry.ts"] button')?.click();
+        while (!document.querySelector('[data-testid="editor-tab"][data-relpath="lsp-entry.ts"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        let defReady = false;
+        while (Date.now() < deadline) {
+          const def = await window.picodeBridge.lspDefinition({
+            relPath: "lsp-entry.ts",
+            line: 2,
+            column: 3,
+          });
+          if (def.locations.some((loc) => loc.file === "helper.ts")) {
+            defReady = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 80));
+        }
+
+        const hover = await window.picodeBridge.lspHover({
+          relPath: "lsp-entry.ts",
+          line: 2,
+          column: 3,
+        });
+        const hoverHasSignature = (hover?.contents.map((c) => c.value).join("\\n") ?? "").includes("greetSmoke");
+
+        const completion = await window.picodeBridge.lspCompletion({
+          relPath: "lsp-entry.ts",
+          line: 2,
+          column: 3,
+        });
+        const completionHasSymbol = completion.items.some((item) => item.label === "greetSmoke");
+
+        const inputEl = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea");
+        if (inputEl instanceof HTMLElement) inputEl.focus();
+        await new Promise((r) => setTimeout(r, 80));
+
+        return { defReady, hoverHasSignature, completionHasSymbol };
+      })()
+    `);
+
+    win.webContents.focus();
+    const sendKey = (keyCode: string) => {
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode });
+      win.webContents.sendInputEvent({ type: "keyUp", keyCode });
+    };
+    sendKey("Down");
+    sendKey("Right");
+    sendKey("Right");
+
+    await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 5000;
+        while (!(document.querySelector('[data-testid="statusbar"]')?.textContent ?? "").includes("Ln 2, Col 3") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+      })()
+    `);
+
+    sendKey("F12");
+
+    const lspDefJumpOk = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        while (
+          (!document.querySelector('[data-testid="editor-tab"][data-relpath="helper.ts"]') ||
+            !(document.querySelector('[data-testid="statusbar"]')?.textContent ?? "").includes("Ln 1, Col 17")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        const jumpedToHelperTab = Boolean(
+          document.querySelector('[data-testid="editor-tab"][data-relpath="helper.ts"]'),
+        );
+        const jumpedHelperPos =
+          (document.querySelector('[data-testid="statusbar"]')?.textContent ?? "").includes("Ln 1, Col 17");
+
+        // Switch back to lsp-entry.ts for unsaved live error typing
+        document.querySelector('[data-testid="editor-tab"][data-relpath="lsp-entry.ts"] button')?.click();
+        await new Promise((r) => setTimeout(r, 120));
+        const inputEl = document.querySelector(".monaco-editor .native-edit-context, .monaco-editor textarea");
+        if (inputEl instanceof HTMLElement) inputEl.focus();
+        await new Promise((r) => setTimeout(r, 60));
+        return { jumpedToHelperTab, jumpedHelperPos };
+      })()
+    `);
+
+    win.webContents.focus();
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: "End", modifiers: ["control"] });
+    win.webContents.sendInputEvent({ type: "keyUp", keyCode: "End", modifiers: ["control"] });
+    for (const ch of "\nexport const liveCheck: number = true;") {
+      if (ch === "\n") {
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "char", keyCode: "Enter" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+      } else {
+        win.webContents.sendInputEvent({ type: "char", keyCode: ch });
+      }
+    }
+
+    const lspLiveErrorOk = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 10000;
+        const entryTab = () => document.querySelector('[data-testid="editor-tab"][data-relpath="lsp-entry.ts"]');
+        while (
+          (entryTab()?.getAttribute("data-dirty") !== "true" ||
+            document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() !== "1" ||
+            document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") !== "1" ||
+            !document.querySelector(".monaco-editor .squiggly-error")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        return {
+          unsavedDirty: entryTab()?.getAttribute("data-dirty") === "true",
+          unsavedBadge: document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() ?? "",
+          unsavedActiveMarkers: document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") ?? "0",
+          unsavedSquiggly: Boolean(document.querySelector(".monaco-editor .squiggly-error")),
+        };
+      })()
+    `);
+
+    // Fix the unsaved buffer without saving (replace `true;` with `1;`)
+    win.webContents.focus();
+    for (let i = 0; i < 5; i += 1) {
+      sendKey("Backspace");
+    }
+    for (const ch of "1;") {
+      win.webContents.sendInputEvent({ type: "char", keyCode: ch });
+    }
+
+    const lspLiveFixOk = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 10000;
+        const entryTab = () => document.querySelector('[data-testid="editor-tab"][data-relpath="lsp-entry.ts"]');
+        while (
+          (document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() !== "0" ||
+            document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") !== "0" ||
+            document.querySelector(".monaco-editor .squiggly-error")) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        return {
+          stillUnsavedDirty: entryTab()?.getAttribute("data-dirty") === "true",
+          fixedBadge: document.querySelector('[data-testid="problems-count-badge"]')?.textContent?.trim() ?? "",
+          fixedMarkers: document.querySelector('[data-active-markers]')?.getAttribute("data-active-markers") ?? "",
+          fixedSquigglyCleared: !document.querySelector(".monaco-editor .squiggly-error"),
+        };
+      })()
+    `);
+
+    const lspSmoke = {
+      ...lspPrep,
+      ...lspDefJumpOk,
+      ...lspLiveErrorOk,
+      ...lspLiveFixOk,
+    };
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -651,6 +822,7 @@ async function runSmokeVerification(
           capturedSmokeLogInRequest,
         },
         diagnosticsSmoke,
+        lspSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -693,6 +865,19 @@ async function runSmokeVerification(
       diagnosticsSmoke.activeMarkersAfterFix === "0" &&
       diagnosticsSmoke.itemsAfterFix === 0 &&
       diagnosticsSmoke.squigglyClearedAfterFix &&
+      lspSmoke.defReady &&
+      lspSmoke.hoverHasSignature &&
+      lspSmoke.completionHasSymbol &&
+      lspSmoke.jumpedToHelperTab &&
+      lspSmoke.jumpedHelperPos &&
+      lspSmoke.unsavedDirty &&
+      lspSmoke.unsavedBadge === "1" &&
+      lspSmoke.unsavedActiveMarkers === "1" &&
+      lspSmoke.unsavedSquiggly &&
+      lspSmoke.stillUnsavedDirty &&
+      lspSmoke.fixedBadge === "0" &&
+      lspSmoke.fixedMarkers === "0" &&
+      lspSmoke.fixedSquigglyCleared &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -708,12 +893,12 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
-    activeDiagnosticsService?.dispose();
+    await activeDiagnosticsService?.disposeAsync();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
     await fsService.dispose();
     try {
-      rmSync(smokeWorkspace, { recursive: true, force: true });
+      rmSync(smokeWorkspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     } catch {
       // ignore temp workspace cleanup locks on exit
     }
@@ -723,12 +908,12 @@ async function runSmokeVerification(
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
-    activeDiagnosticsService?.dispose();
+    await activeDiagnosticsService?.disposeAsync();
     ptyManager.disposeAll();
     await runtimeBridge.dispose();
     await fsService.dispose();
     try {
-      rmSync(smokeWorkspace, { recursive: true, force: true });
+      rmSync(smokeWorkspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     } catch {
       // ignore temp workspace cleanup locks on exit
     }
@@ -760,6 +945,11 @@ app.whenReady().then(async () => {
       "utf8",
     );
     writeFileSync(join(smokeWorkspace, "hello.ts"), "export const smoke = true;\n", "utf8");
+    writeFileSync(
+      join(smokeWorkspace, "helper.ts"),
+      'export function greetSmoke(name: string): string {\n  return "hi:" + name;\n}\n',
+      "utf8",
+    );
     writeFileSync(join(smokeWorkspace, "notes.md"), "# Smoke Notes\n", "utf8");
     await fsService.setWorkspaceRoot(smokeWorkspace);
     await fsService.waitForWatcherReady();

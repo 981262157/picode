@@ -90,6 +90,7 @@ export class DiagnosticsStore {
   private runGeneration = 0;
   private activeAbortController: AbortController | null = null;
   private readonly itemsBySource = new Map<DiagnosticSource, DiagnosticItem[]>();
+  private readonly lspSyncedFiles = new Set<string>();
   private checkerErrors: string[] = [];
   private readonly listeners = new Set<DiagnosticsListener>();
 
@@ -113,6 +114,7 @@ export class DiagnosticsStore {
     this.abortActiveRun();
     this.workspaceRoot = workspaceRoot;
     this.itemsBySource.clear();
+    this.lspSyncedFiles.clear();
     this.checkerErrors = [];
     this.checkedAt = 0;
     this.running = false;
@@ -156,6 +158,9 @@ export class DiagnosticsStore {
     items: DiagnosticItem[],
   ): DiagnosticsSnapshot {
     const targetFile = toWorkspaceDiagnosticFile(filePath, this.workspaceRoot).file;
+    if (source === "lsp") {
+      this.markLspSyncedFile(targetFile);
+    }
     const existing = this.itemsBySource.get(source) ?? [];
     const retained = existing.filter((item) => !isSameNormalizedPath(item.file, targetFile));
     const normalizedIncoming = items.map((item) =>
@@ -166,7 +171,32 @@ export class DiagnosticsStore {
     return this.emitSnapshot();
   }
 
+  /**
+   * Remove diagnostics belonging to a single file for a specific source.
+   * For `"lsp"`, also releases live shadowing so disk `"tsc"` diagnostics can resurface on close.
+   */
+  clearFileDiagnostics(filePath: string, source: DiagnosticSource): DiagnosticsSnapshot {
+    const targetFile = toWorkspaceDiagnosticFile(filePath, this.workspaceRoot).file;
+    if (source === "lsp") {
+      this.unmarkLspSyncedFile(targetFile);
+    }
+    const existing = this.itemsBySource.get(source);
+    if (!existing) {
+      return this.emitSnapshot();
+    }
+    const retained = existing.filter((item) => !isSameNormalizedPath(item.file, targetFile));
+    if (retained.length === 0) {
+      this.itemsBySource.delete(source);
+    } else {
+      this.itemsBySource.set(source, retained);
+    }
+    return this.emitSnapshot();
+  }
+
   clearSource(source: DiagnosticSource): DiagnosticsSnapshot {
+    if (source === "lsp") {
+      this.lspSyncedFiles.clear();
+    }
     this.itemsBySource.delete(source);
     return this.emitSnapshot();
   }
@@ -174,6 +204,7 @@ export class DiagnosticsStore {
   clearAll(): DiagnosticsSnapshot {
     this.abortActiveRun();
     this.itemsBySource.clear();
+    this.lspSyncedFiles.clear();
     this.checkerErrors = [];
     this.checkedAt = 0;
     this.running = false;
@@ -270,7 +301,15 @@ export class DiagnosticsStore {
 
     for (const [source, sourceItems] of this.itemsBySource) {
       sources.push(source);
-      items.push(...sourceItems);
+      if (source === "tsc" && this.lspSyncedFiles.size > 0) {
+        for (const item of sourceItems) {
+          if (!this.hasLspSyncedFile(item.file)) {
+            items.push(item);
+          }
+        }
+      } else {
+        items.push(...sourceItems);
+      }
     }
 
     items.sort(compareDiagnostics);
@@ -336,6 +375,29 @@ export class DiagnosticsStore {
       column: Math.max(1, item.column),
       source: item.source ?? fallbackSource,
     };
+  }
+
+  private markLspSyncedFile(filePath: string): void {
+    if (!this.hasLspSyncedFile(filePath)) {
+      this.lspSyncedFiles.add(filePath);
+    }
+  }
+
+  private unmarkLspSyncedFile(filePath: string): void {
+    for (const tracked of this.lspSyncedFiles) {
+      if (isSameNormalizedPath(tracked, filePath)) {
+        this.lspSyncedFiles.delete(tracked);
+      }
+    }
+  }
+
+  private hasLspSyncedFile(filePath: string): boolean {
+    for (const tracked of this.lspSyncedFiles) {
+      if (isSameNormalizedPath(tracked, filePath)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private abortActiveRun(): void {

@@ -1,6 +1,7 @@
 export {
   type CliCheckRunOptions,
   type CliCheckRunResult,
+  collectAncestorDirectories,
   createDiagnosticId,
   findTsConfigPath,
   hasEslintConfig,
@@ -19,3 +20,19 @@ export {
   DiagnosticsStore,
   type DiagnosticsStoreOptions,
 } from "./diagnostics-store.js";
+export {
+  encodeLspMessage,
+  LspJsonRpcConnection,
+  type LspJsonRpcConnectionOptions,
+  LspJsonRpcError,
+  type LspNotificationHandler,
+  type LspServerRequestHandler,
+} from "./lsp-jsonrpc.js";
+export {
+  isLspSupportedFile,
+  LspSupervisor,
+  type LspSupervisorOptions,
+  type ResolvedLanguageServerExecutable,
+  resolveLanguageServerExecutable,
+  toLspLanguageId,
+} from "./lsp-supervisor.js";

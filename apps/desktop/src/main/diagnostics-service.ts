@@ -1,8 +1,17 @@
 import { posix } from "node:path";
-import { DiagnosticsStore } from "@picode/lsp-manager";
+import { DiagnosticsStore, LspSupervisor } from "@picode/lsp-manager";
 import {
   type DiagnosticsSnapshot,
   type FsWatchEvent,
+  type LspCompletionRequest,
+  type LspCompletionResult,
+  type LspDefinitionResult,
+  type LspDidChangeRequest,
+  type LspDidCloseRequest,
+  type LspDidOpenRequest,
+  type LspDidSaveRequest,
+  type LspDocumentPositionRequest,
+  type LspHoverResult,
   normalizePathSlashes,
   type RunProjectCheckRequest,
 } from "@picode/protocol";
@@ -57,11 +66,12 @@ export function isDiagnosticsRelevantFile(relPath: string): boolean {
 }
 
 /**
- * Coordinates debounced workspace diagnostics checks inside Electron Main and shares a single
- * `DiagnosticsStore` instance between the desktop UI and the agent runtime.
+ * Coordinates debounced workspace diagnostics checks and live LSP inside Electron Main,
+ * sharing a single `DiagnosticsStore` instance between the desktop UI and the agent runtime.
  */
 export class DesktopDiagnosticsService {
   private readonly store: DiagnosticsStore;
+  private readonly lspSupervisor: LspSupervisor;
   private readonly extraSearchRoots: string[];
   private readonly saveDebounceMs: number;
   private readonly watchDebounceMs: number;
@@ -71,10 +81,18 @@ export class DesktopDiagnosticsService {
   private disposed = false;
 
   constructor(options: DesktopDiagnosticsServiceOptions = {}) {
+    this.extraSearchRoots = options.extraSearchRoots ?? [];
     this.store = new DiagnosticsStore({
       workspaceRoot: options.initialWorkspaceRoot ?? null,
     });
-    this.extraSearchRoots = options.extraSearchRoots ?? [];
+    this.lspSupervisor = new LspSupervisor({
+      diagnosticsStore: this.store,
+      workspaceRoot: options.initialWorkspaceRoot ?? null,
+      extraSearchRoots: this.extraSearchRoots,
+      onError: (message) => {
+        console.warn("[lsp-supervisor]", message);
+      },
+    });
     this.saveDebounceMs = options.saveDebounceMs ?? 100;
     this.watchDebounceMs = options.watchDebounceMs ?? 350;
 
@@ -96,6 +114,7 @@ export class DesktopDiagnosticsService {
   setWorkspaceRoot(rootPath: string | null): DiagnosticsSnapshot {
     this.clearPendingTimer();
     this.recentSelfWrites.clear();
+    this.lspSupervisor.setWorkspaceRoot(rootPath);
     const snapshot = this.store.setWorkspaceRoot(rootPath);
     if (rootPath && !this.disposed) {
       this.scheduleCheck(this.saveDebounceMs);
@@ -103,8 +122,11 @@ export class DesktopDiagnosticsService {
     return snapshot;
   }
 
-  notifyFileSaved(relPath: string): void {
+  notifyFileSaved(relPath: string, content?: string): void {
     this.handleLocalMutation(relPath);
+    if (!this.disposed && this.lspSupervisor.hasDocument(relPath)) {
+      void this.lspSupervisor.didSave({ relPath, text: content });
+    }
   }
 
   notifyFilesystemMutation(relPath?: string): void {
@@ -121,6 +143,9 @@ export class DesktopDiagnosticsService {
     }
 
     const normalized = normalizePathSlashes(event.relPath);
+    if (event.kind === "unlink" && this.lspSupervisor.hasDocument(normalized)) {
+      void this.lspSupervisor.didClose({ relPath: normalized });
+    }
     if (!isDiagnosticsRelevantFile(normalized)) {
       return;
     }
@@ -146,11 +171,70 @@ export class DesktopDiagnosticsService {
     });
   }
 
+  async lspDidOpen(request: LspDidOpenRequest): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    await this.lspSupervisor.didOpen(request);
+  }
+
+  async lspDidChange(request: LspDidChangeRequest): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    await this.lspSupervisor.didChange(request);
+  }
+
+  async lspDidSave(request: LspDidSaveRequest): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    await this.lspSupervisor.didSave(request);
+  }
+
+  async lspDidClose(request: LspDidCloseRequest): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    await this.lspSupervisor.didClose(request);
+  }
+
+  async lspDefinition(request: LspDocumentPositionRequest): Promise<LspDefinitionResult> {
+    if (this.disposed) {
+      return { locations: [] };
+    }
+    return this.lspSupervisor.definition(request);
+  }
+
+  async lspHover(request: LspDocumentPositionRequest): Promise<LspHoverResult | null> {
+    if (this.disposed) {
+      return null;
+    }
+    return this.lspSupervisor.hover(request);
+  }
+
+  async lspCompletion(request: LspCompletionRequest): Promise<LspCompletionResult> {
+    if (this.disposed) {
+      return { isIncomplete: false, items: [] };
+    }
+    return this.lspSupervisor.completion(request);
+  }
+
   dispose(): void {
     this.disposed = true;
     this.clearPendingTimer();
     this.recentSelfWrites.clear();
     this.unsubscribeStore();
+    this.lspSupervisor.disposeSync();
+    this.store.clearAll();
+  }
+
+  async disposeAsync(): Promise<void> {
+    this.disposed = true;
+    this.clearPendingTimer();
+    this.recentSelfWrites.clear();
+    this.unsubscribeStore();
+    await this.lspSupervisor.dispose();
     this.store.clearAll();
   }
 

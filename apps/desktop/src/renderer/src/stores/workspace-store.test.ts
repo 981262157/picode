@@ -64,6 +64,13 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     getDiagnosticsSnapshot: vi.fn(),
     runDiagnosticsCheck: vi.fn(),
     onDiagnosticsUpdated: vi.fn(() => () => {}),
+    lspDidOpen: vi.fn(async () => {}),
+    lspDidChange: vi.fn(async () => {}),
+    lspDidSave: vi.fn(async () => {}),
+    lspDidClose: vi.fn(async () => {}),
+    lspDefinition: vi.fn(async () => ({ locations: [] })),
+    lspHover: vi.fn(async () => null),
+    lspCompletion: vi.fn(async () => ({ isIncomplete: false, items: [] })),
   };
 }
 

@@ -8,8 +8,13 @@ import {
   DiagnosticItemSchema,
   DiagnosticsSnapshotSchema,
   FsWatchEventSchema,
+  fileUriToPath,
   isSameNormalizedPath,
   ListDirResponseSchema,
+  LspCompletionResultSchema,
+  LspDefinitionResultSchema,
+  LspDidOpenRequestSchema,
+  LspHoverResultSchema,
   normalizePathSlashes,
   PingRequestSchema,
   parseSchema,
@@ -273,7 +278,56 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
     expect(pathToFileUri("D:\\vscode\\picode\\src\\My File.ts")).toBe(
       "file:///d:/vscode/picode/src/My%20File.ts",
     );
+    expect(fileUriToPath("file:///D%3A/vscode/picode/src/My%20File.ts")).toBe(
+      "D:/vscode/picode/src/My File.ts",
+    );
+    expect(fileUriToPath("file:///d:/vscode/picode/src/a%23b.ts")).toBe(
+      "d:/vscode/picode/src/a#b.ts",
+    );
+    expect(fileUriToPath("file:///usr/local/src/a.ts")).toBe("/usr/local/src/a.ts");
+    expect(fileUriToPath("https://example.com/a.ts")).toBeNull();
     expect(isSameNormalizedPath("D:\\vscode\\PiCode", "d:/vscode/picode", "win32")).toBe(true);
     expect(isSameNormalizedPath("/tmp/Foo", "/tmp/foo", "linux")).toBe(false);
+  });
+
+  it("validates LSP document sync and query schemas", () => {
+    expect(
+      validateSchema(LspDidOpenRequestSchema, {
+        relPath: "src/index.ts",
+        languageId: "typescript",
+        version: 1,
+        text: "export const a = 1;",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(LspDefinitionResultSchema, {
+        locations: [
+          {
+            file: "src/math.ts",
+            uri: "file:///d:/ws/src/math.ts",
+            isWorkspaceFile: true,
+            range: { startLine: 1, startColumn: 17, endLine: 1, endColumn: 25 },
+          },
+        ],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(LspHoverResultSchema, {
+        contents: [{ language: "typescript", value: "function add(a: number): number" }],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(LspCompletionResultSchema, {
+        isIncomplete: false,
+        items: [
+          {
+            label: "add",
+            kind: 3,
+            insertText: "add",
+            insertTextFormat: "plain",
+          },
+        ],
+      }).ok,
+    ).toBe(true);
   });
 });

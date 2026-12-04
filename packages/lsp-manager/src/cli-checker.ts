@@ -322,7 +322,7 @@ export function parseEslintJsonOutput(jsonText: string, workspaceRoot: string): 
   return items;
 }
 
-function collectAncestorDirectories(startPaths: string[]): string[] {
+export function collectAncestorDirectories(startPaths: string[]): string[] {
   const dirs: string[] = [];
   const seen = new Set<string>();
 

@@ -13,6 +13,15 @@ import {
   type KillTerminalRequest,
   type ListDirRequest,
   type ListDirResponse,
+  type LspCompletionRequest,
+  type LspCompletionResult,
+  type LspDefinitionResult,
+  type LspDidChangeRequest,
+  type LspDidCloseRequest,
+  type LspDidOpenRequest,
+  type LspDidSaveRequest,
+  type LspDocumentPositionRequest,
+  type LspHoverResult,
   type OpenWorkspaceDialogResult,
   type PicodeBridge,
   type PingRequest,
@@ -133,6 +142,20 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_RUN_CHECKS, req ?? {}),
   onDiagnosticsUpdated: (listener: (snapshot: DiagnosticsSnapshot) => void): (() => void) =>
     subscribeEvent(IPC_CHANNELS.DIAGNOSTICS_UPDATED, listener),
+  lspDidOpen: (req: LspDidOpenRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_DID_OPEN, req),
+  lspDidChange: (req: LspDidChangeRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_DID_CHANGE, req),
+  lspDidSave: (req: LspDidSaveRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_DID_SAVE, req),
+  lspDidClose: (req: LspDidCloseRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_DID_CLOSE, req),
+  lspDefinition: (req: LspDocumentPositionRequest): Promise<LspDefinitionResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_DEFINITION, req),
+  lspHover: (req: LspDocumentPositionRequest): Promise<LspHoverResult | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_HOVER, req),
+  lspCompletion: (req: LspCompletionRequest): Promise<LspCompletionResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LSP_COMPLETION, req),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

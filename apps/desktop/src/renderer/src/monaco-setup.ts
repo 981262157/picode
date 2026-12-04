@@ -67,8 +67,8 @@ export function ensureMonacoSetup(): typeof monaco {
     monaco.typescript.typescriptDefaults.setEagerModelSync(true);
     monaco.typescript.javascriptDefaults.setEagerModelSync(true);
 
-    // Project semantic diagnostics come from @picode/lsp-manager until Slice 2.3 LSP lands,
-    // avoiding isolated single-file false positives on workspace imports and node_modules.
+    // Project semantic diagnostics come from @picode/lsp-manager, and completion/hover/definition
+    // come from the real typescript-language-server LSP providers (Slice 2.3).
     monaco.typescript.typescriptDefaults.setDiagnosticsOptions({
       noSemanticValidation: true,
       noSyntaxValidation: false,
@@ -76,6 +76,18 @@ export function ensureMonacoSetup(): typeof monaco {
     monaco.typescript.javascriptDefaults.setDiagnosticsOptions({
       noSemanticValidation: true,
       noSyntaxValidation: false,
+    });
+    monaco.typescript.typescriptDefaults.setModeConfiguration({
+      ...monaco.typescript.typescriptDefaults.modeConfiguration,
+      completionItems: false,
+      hovers: false,
+      definitions: false,
+    });
+    monaco.typescript.javascriptDefaults.setModeConfiguration({
+      ...monaco.typescript.javascriptDefaults.modeConfiguration,
+      completionItems: false,
+      hovers: false,
+      definitions: false,
     });
 
     initialized = true;

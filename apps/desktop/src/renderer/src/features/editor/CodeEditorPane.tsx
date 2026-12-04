@@ -9,11 +9,11 @@ import { useWorkspaceStore } from "../../stores/workspace-store";
 import { applyDiagnosticsMarkersToModels } from "./diagnostics-markers";
 import { EditorTabs } from "./EditorTabs";
 import { inferMonacoLanguage } from "./language-map";
-
-function toModelUri(monaco: typeof Monaco, relPath: string): Monaco.Uri {
-  const clean = relPath.replace(/^\/+/, "");
-  return monaco.Uri.parse(`file:///workspace/${encodeURI(clean)}`);
-}
+import {
+  LspDocumentSyncManager,
+  registerMonacoLspProviders,
+  toWorkspaceModelUri,
+} from "./lsp-providers";
 
 export function CodeEditorPane() {
   const t = useI18n();
@@ -22,9 +22,11 @@ export function CodeEditorPane() {
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const modelsRef = useRef<Map<string, Monaco.editor.ITextModel>>(new Map());
+  const modelSubsRef = useRef<Map<string, Monaco.IDisposable>>(new Map());
   const viewStatesRef = useRef<Map<string, Monaco.editor.ICodeEditorViewState | null>>(new Map());
   const attachedPathRef = useRef<string | null>(null);
   const suppressChangeRef = useRef(false);
+  const lspSyncRef = useRef<LspDocumentSyncManager | null>(null);
 
   const workspace = useWorkspaceStore((s) => s.workspace);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
@@ -55,6 +57,15 @@ export function CodeEditorPane() {
       scrollBeyondLastLine: false,
     });
     editorRef.current = editor;
+
+    const lspSync = new LspDocumentSyncManager(window.picodeBridge);
+    lspSyncRef.current = lspSync;
+    const lspProvidersDisposable = registerMonacoLspProviders(
+      monaco,
+      window.picodeBridge,
+      lspSync,
+      (relPath, line, column) => useWorkspaceStore.getState().revealLocation(relPath, line, column),
+    );
 
     const changeSub = editor.onDidChangeModelContent(() => {
       if (suppressChangeRef.current) return;
@@ -88,16 +99,24 @@ export function CodeEditorPane() {
     window.addEventListener("keydown", onWindowKeyDown);
 
     const modelsMap = modelsRef.current;
+    const modelSubsMap = modelSubsRef.current;
     const viewStatesMap = viewStatesRef.current;
 
     return () => {
       window.removeEventListener("keydown", onWindowKeyDown);
+      lspProvidersDisposable.dispose();
+      lspSync.dispose();
+      lspSyncRef.current = null;
       cursorSub.dispose();
       changeSub.dispose();
       editor.setModel(null);
       editor.dispose();
       editorRef.current = null;
       attachedPathRef.current = null;
+      for (const sub of modelSubsMap.values()) {
+        sub.dispose();
+      }
+      modelSubsMap.clear();
       for (const model of modelsMap.values()) {
         model.dispose();
       }
@@ -106,7 +125,32 @@ export function CodeEditorPane() {
     };
   }, []);
 
-  // Dispose Monaco models for tabs that were closed or renamed away
+  // Reset tracked models and LSP sync timers when switching workspaces
+  useEffect(() => {
+    const workspaceRoot = workspace?.rootPath ?? null;
+    if (workspaceRoot === null) {
+      lspSyncRef.current?.reset();
+      return;
+    }
+    return () => {
+      lspSyncRef.current?.reset();
+      for (const sub of modelSubsRef.current.values()) {
+        sub.dispose();
+      }
+      modelSubsRef.current.clear();
+      if (attachedPathRef.current) {
+        editorRef.current?.setModel(null);
+        attachedPathRef.current = null;
+      }
+      for (const model of modelsRef.current.values()) {
+        model.dispose();
+      }
+      modelsRef.current.clear();
+      viewStatesRef.current.clear();
+    };
+  }, [workspace?.rootPath]);
+
+  // Dispose Monaco models and close LSP documents for tabs that were closed or renamed away
   useEffect(() => {
     const openSet = new Set(openTabs);
     for (const [relPath, model] of modelsRef.current.entries()) {
@@ -115,6 +159,9 @@ export function CodeEditorPane() {
           editorRef.current?.setModel(null);
           attachedPathRef.current = null;
         }
+        modelSubsRef.current.get(relPath)?.dispose();
+        modelSubsRef.current.delete(relPath);
+        lspSyncRef.current?.closeDocument(relPath);
         model.dispose();
         modelsRef.current.delete(relPath);
         viewStatesRef.current.delete(relPath);
@@ -157,7 +204,7 @@ export function CodeEditorPane() {
 
     let model = modelsRef.current.get(activeTab.relPath);
     if (!model || model.isDisposed()) {
-      const uri = toModelUri(monaco, activeTab.relPath);
+      const uri = toWorkspaceModelUri(monaco, activeTab.relPath);
       const existingByUri = monaco.editor.getModel(uri);
       if (existingByUri && !existingByUri.isDisposed()) {
         existingByUri.dispose();
@@ -165,6 +212,25 @@ export function CodeEditorPane() {
       const lang = inferMonacoLanguage(activeTab.relPath);
       model = monaco.editor.createModel(activeTab.draftContent, lang, uri);
       modelsRef.current.set(activeTab.relPath, model);
+
+      const trackedRelPath = activeTab.relPath;
+      const trackedModel = model;
+      modelSubsRef.current.get(trackedRelPath)?.dispose();
+      modelSubsRef.current.set(
+        trackedRelPath,
+        trackedModel.onDidChangeContent(() => {
+          lspSyncRef.current?.scheduleChange(
+            trackedRelPath,
+            trackedModel.getVersionId(),
+            trackedModel.getValue(),
+          );
+        }),
+      );
+      lspSyncRef.current?.openDocument(
+        trackedRelPath,
+        trackedModel.getVersionId(),
+        trackedModel.getValue(),
+      );
     }
 
     if (editor.getModel() !== model) {

@@ -7,6 +7,12 @@ import {
   IPC_CHANNELS,
   KillTerminalRequestSchema,
   ListDirRequestSchema,
+  LspCompletionRequestSchema,
+  LspDidChangeRequestSchema,
+  LspDidCloseRequestSchema,
+  LspDidOpenRequestSchema,
+  LspDidSaveRequestSchema,
+  LspDocumentPositionRequestSchema,
   OpenWorkspaceDialogResultSchema,
   PingRequestSchema,
   PingResponseSchema,
@@ -150,7 +156,7 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.FS_WRITE_FILE, async (_event, rawPayload: unknown) => {
     const req = parseSchema(WriteFileRequestSchema, rawPayload, "WriteFileRequest");
     const res = await fsService.writeFile(req.relPath, req.content);
-    diagnosticsService.notifyFileSaved(res.relPath);
+    diagnosticsService.notifyFileSaved(res.relPath, req.content);
     return res;
   });
 
@@ -277,5 +283,48 @@ export function registerIpcHandlers(
       "RunProjectCheckRequest",
     );
     return diagnosticsService.runChecks(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_DID_OPEN, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(LspDidOpenRequestSchema, rawPayload, "LspDidOpenRequest");
+    await diagnosticsService.lspDidOpen(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_DID_CHANGE, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(LspDidChangeRequestSchema, rawPayload, "LspDidChangeRequest");
+    await diagnosticsService.lspDidChange(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_DID_SAVE, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(LspDidSaveRequestSchema, rawPayload, "LspDidSaveRequest");
+    await diagnosticsService.lspDidSave(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_DID_CLOSE, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(LspDidCloseRequestSchema, rawPayload, "LspDidCloseRequest");
+    await diagnosticsService.lspDidClose(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_DEFINITION, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      LspDocumentPositionRequestSchema,
+      rawPayload,
+      "LspDocumentPositionRequest",
+    );
+    return diagnosticsService.lspDefinition(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_HOVER, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      LspDocumentPositionRequestSchema,
+      rawPayload,
+      "LspDocumentPositionRequest",
+    );
+    return diagnosticsService.lspHover(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.LSP_COMPLETION, async (_event, rawPayload: unknown) => {
+    const req = parseSchema(LspCompletionRequestSchema, rawPayload, "LspCompletionRequest");
+    return diagnosticsService.lspCompletion(req);
   });
 }

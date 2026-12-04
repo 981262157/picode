@@ -2,7 +2,19 @@ import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentPromptRequest, AgentPromptResponse, AgentStateSnapshot } from "./agent.js";
 import type { AgentStreamEvent } from "./events.js";
-import type { DiagnosticsSnapshot, RunProjectCheckRequest } from "./lsp.js";
+import type {
+  DiagnosticsSnapshot,
+  LspCompletionRequest,
+  LspCompletionResult,
+  LspDefinitionResult,
+  LspDidChangeRequest,
+  LspDidCloseRequest,
+  LspDidOpenRequest,
+  LspDidSaveRequest,
+  LspDocumentPositionRequest,
+  LspHoverResult,
+  RunProjectCheckRequest,
+} from "./lsp.js";
 import type {
   DeleteCustomProviderRequest,
   SaveProviderConfigRequest,
@@ -68,6 +80,13 @@ export const IPC_CHANNELS = {
   DIAGNOSTICS_GET_SNAPSHOT: "picode:diagnostics:getSnapshot",
   DIAGNOSTICS_RUN_CHECKS: "picode:diagnostics:runChecks",
   DIAGNOSTICS_UPDATED: "picode:diagnostics:updated",
+  LSP_DID_OPEN: "picode:lsp:didOpen",
+  LSP_DID_CHANGE: "picode:lsp:didChange",
+  LSP_DID_SAVE: "picode:lsp:didSave",
+  LSP_DID_CLOSE: "picode:lsp:didClose",
+  LSP_DEFINITION: "picode:lsp:definition",
+  LSP_HOVER: "picode:lsp:hover",
+  LSP_COMPLETION: "picode:lsp:completion",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -136,6 +155,13 @@ export interface PicodeBridge {
   getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
   runDiagnosticsCheck: (req?: RunProjectCheckRequest) => Promise<DiagnosticsSnapshot>;
   onDiagnosticsUpdated: (listener: (snapshot: DiagnosticsSnapshot) => void) => () => void;
+  lspDidOpen: (req: LspDidOpenRequest) => Promise<void>;
+  lspDidChange: (req: LspDidChangeRequest) => Promise<void>;
+  lspDidSave: (req: LspDidSaveRequest) => Promise<void>;
+  lspDidClose: (req: LspDidCloseRequest) => Promise<void>;
+  lspDefinition: (req: LspDocumentPositionRequest) => Promise<LspDefinitionResult>;
+  lspHover: (req: LspDocumentPositionRequest) => Promise<LspHoverResult | null>;
+  lspCompletion: (req: LspCompletionRequest) => Promise<LspCompletionResult>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */
