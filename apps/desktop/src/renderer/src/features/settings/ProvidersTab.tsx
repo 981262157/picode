@@ -47,6 +47,8 @@ export function ProvidersTab() {
   const [customBaseUrl, setCustomBaseUrl] = useState("http://127.0.0.1:11434/v1");
   const [customModelId, setCustomModelId] = useState("");
   const [customApiKey, setCustomApiKey] = useState("");
+  const [customReasoning, setCustomReasoning] = useState(false);
+  const [providerReasoningDraft, setProviderReasoningDraft] = useState(false);
 
   const filteredProviders = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
@@ -65,6 +67,7 @@ export function ProvidersTab() {
     setBaseUrlDraft(selectedProvider.baseUrlOverride ?? "");
     setApiProtocolDraft(selectedProvider.defaultApi || "openai-completions");
     setTestModelDraft(selectedProvider.models[0]?.id ?? "");
+    setProviderReasoningDraft(Boolean(selectedProvider.models[0]?.reasoning));
     setApiKeyDraft("");
   }, [selectedProvider]);
 
@@ -73,12 +76,27 @@ export function ProvidersTab() {
     if (!selectedProvider) return;
     const trimmedKey = apiKeyDraft.trim();
     setApiKeyDraft("");
+    const customModelIdValue = testModelDraft.trim() || selectedProvider.models[0]?.id || "";
+    const existingModel = selectedProvider.models[0];
     await saveProviderConfig({
       providerId: selectedProvider.id,
       ...(trimmedKey ? { apiKey: trimmedKey } : {}),
       baseUrl: baseUrlDraft.trim() || null,
       ...(apiProtocolDraft.trim() && apiProtocolDraft !== selectedProvider.defaultApi
         ? { api: apiProtocolDraft.trim() }
+        : {}),
+      ...(selectedProvider.isCustom && customModelIdValue
+        ? {
+            customModels: [
+              {
+                id: customModelIdValue,
+                name: existingModel?.name || customModelIdValue,
+                reasoning: providerReasoningDraft,
+                contextWindow: existingModel?.contextWindow,
+                maxTokens: existingModel?.maxTokens,
+              },
+            ],
+          }
         : {}),
     });
   };
@@ -119,7 +137,7 @@ export function ProvidersTab() {
       baseUrl,
       api: "openai-completions",
       ...(customApiKey.trim() ? { apiKey: customApiKey.trim() } : {}),
-      customModels: [{ id: modelId, name: modelId, reasoning: false }],
+      customModels: [{ id: modelId, name: modelId, reasoning: customReasoning }],
     });
     setShowCustomForm(false);
     setSelectedId(id);
@@ -127,6 +145,7 @@ export function ProvidersTab() {
     setCustomName("");
     setCustomModelId("");
     setCustomApiKey("");
+    setCustomReasoning(false);
   };
 
   return (
@@ -258,6 +277,17 @@ export function ProvidersTab() {
                 placeholder={t.settings.apiKeyPlaceholder}
                 className="w-full rounded-[3px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] px-2.5 py-1.5 text-xs text-[var(--pc-text-bright)] outline-none focus:border-[var(--pc-accent)]"
               />
+            </label>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--pc-text)]">
+              <input
+                type="checkbox"
+                data-testid="custom-provider-reasoning"
+                checked={customReasoning}
+                onChange={(e) => setCustomReasoning(e.target.checked)}
+                className="accent-[var(--pc-accent)]"
+              />
+              <span>{t.settings.customReasoningLabel}</span>
             </label>
 
             <div className="flex items-center gap-2 pt-1">
@@ -405,6 +435,19 @@ export function ProvidersTab() {
                 </datalist>
               </label>
             </div>
+
+            {selectedProvider.isCustom && (
+              <label className="flex items-center gap-2 text-xs text-[var(--pc-text)]">
+                <input
+                  type="checkbox"
+                  data-testid="provider-reasoning-toggle"
+                  checked={providerReasoningDraft}
+                  onChange={(e) => setProviderReasoningDraft(e.target.checked)}
+                  className="accent-[var(--pc-accent)]"
+                />
+                <span>{t.settings.customReasoningLabel}</span>
+              </label>
+            )}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button

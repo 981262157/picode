@@ -148,7 +148,22 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         req.modelId !== undefined ||
         req.thinkingLevel !== undefined
       ) {
-        void useSettingsStore.getState().hydrateSettings();
+        const settingsState = useSettingsStore.getState();
+        if (settingsState.settings) {
+          useSettingsStore.setState({
+            settings: {
+              ...settingsState.settings,
+              ...(req.provider !== undefined ? { defaultProvider: req.provider } : {}),
+              ...(req.modelId !== undefined ? { defaultModel: req.modelId } : {}),
+              ...(req.thinkingLevel !== undefined
+                ? { defaultThinkingLevel: req.thinkingLevel }
+                : {}),
+            },
+          });
+        }
+        if (typeof window.picodeBridge.getSettingsState === "function") {
+          await settingsState.hydrateSettings();
+        }
       }
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });

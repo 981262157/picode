@@ -76,7 +76,8 @@ export function ComposerToolbar({
   const activeProviderId = agentState?.activeModel?.provider ?? settings?.defaultProvider ?? null;
   const activeModelId = agentState?.activeModel?.id ?? settings?.defaultModel ?? null;
   const thinkingLevel: ThinkingLevel =
-    agentState?.thinkingLevel ?? settings?.defaultThinkingLevel ?? "medium";
+    settings?.defaultThinkingLevel ?? agentState?.thinkingLevel ?? "medium";
+  const effectiveThinkingLevel: ThinkingLevel = agentState?.thinkingLevel ?? thinkingLevel;
 
   const activeModelDisplay =
     agentState?.activeModel?.name ||
@@ -275,6 +276,7 @@ export function ComposerToolbar({
           activeProviderId={activeProviderId}
           activeModelId={activeModelId}
           thinkingLevel={thinkingLevel}
+          effectiveThinkingLevel={effectiveThinkingLevel}
           contextUsage={agentState?.contextUsage}
           onSelectModel={(provider, modelId) => void onUpdateConfig({ provider, modelId })}
           onSelectThinking={(level) => void onUpdateConfig({ thinkingLevel: level })}

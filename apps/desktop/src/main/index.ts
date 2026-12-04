@@ -1136,12 +1136,23 @@ async function runSmokeVerification(
         document.querySelector('[data-testid="chat-permission-btn"]')?.click();
         document.querySelector('[data-testid="permission-option"][data-mode="ask"]')?.click();
 
-        // 2) Antigravity-style Model Picker popover
+        // 2) Antigravity-style Model Picker popover + Thinking Level chips
         document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
         while (!document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 40));
         }
         const sawModelPopover = Boolean(document.querySelector('[data-testid="chat-model-popover"]'));
+        const highChip = document.querySelector('[data-testid="thinking-chip-high"]');
+        if (highChip instanceof HTMLElement) highChip.click();
+        while (document.querySelector('[data-testid="thinking-chip-high"]')?.getAttribute("aria-pressed") !== "true" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const thinkingSwitchedHigh = document.querySelector('[data-testid="thinking-chip-high"]')?.getAttribute("aria-pressed") === "true";
+        const medChip = document.querySelector('[data-testid="thinking-chip-medium"]');
+        if (medChip instanceof HTMLElement) medChip.click();
+        while (document.querySelector('[data-testid="thinking-chip-medium"]')?.getAttribute("aria-pressed") !== "true" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
         const modelItems = Array.from(document.querySelectorAll('[data-testid="model-picker-item"]'));
         const hasConfiguredModels = modelItems.some((el) => el.getAttribute("data-provider") === "openai");
         const targetItem = modelItems.find((el) => el.getAttribute("data-provider") === "openai" && el.getAttribute("data-active") !== "true") ?? modelItems.find((el) => el.getAttribute("data-provider") === "openai");
@@ -1156,6 +1167,7 @@ async function runSmokeVerification(
           sawPermPopover,
           switchedToAuto,
           sawModelPopover,
+          thinkingSwitchedHigh,
           hasConfiguredModels,
           pickedModelId,
           modelPopoverClosedAfterPick,
@@ -1265,6 +1277,7 @@ async function runSmokeVerification(
       composerSmoke.sawPermPopover &&
       composerSmoke.switchedToAuto &&
       composerSmoke.sawModelPopover &&
+      composerSmoke.thinkingSwitchedHigh &&
       composerSmoke.hasConfiguredModels &&
       composerSmoke.modelPopoverClosedAfterPick &&
       restoredOpenAiMask &&

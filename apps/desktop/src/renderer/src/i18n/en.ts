@@ -127,6 +127,7 @@ export const enMessages = {
     customModelIdLabel: "Model ID",
     customModelIdPlaceholder: "e.g. qwen2.5-coder:7b",
     customApiKeyLabel: "API Key (optional for local endpoints)",
+    customReasoningLabel: "Supports Reasoning / Thinking Mode",
     createProviderButton: "Add Provider",
     defaultProviderLabel: "Default Provider",
     defaultModelLabel: "Default Model",
@@ -212,6 +213,9 @@ export const enMessages = {
     selectModel: "Select Model",
     modelsPopoverTitle: "Models",
     thinkingEffortLabel: "Thinking",
+    thinkingNonReasoningHint:
+      "Preference saved; active when a reasoning-capable model is selected.",
+    thinkingClampedHint: (level: string) => `Current model caps thinking level at "${level}".`,
     readyModelsSection: "Ready Models",
     unconfiguredProvidersSection: "Configure API Key to Unlock",
     addKeyAction: "Add Key",

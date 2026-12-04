@@ -15,6 +15,7 @@ interface ModelPickerPopoverProps {
   activeProviderId: string | null;
   activeModelId: string | null;
   thinkingLevel: ThinkingLevel;
+  effectiveThinkingLevel?: ThinkingLevel;
   contextUsage: AgentContextUsage | null | undefined;
   onSelectModel: (providerId: string, modelId: string) => void;
   onSelectThinking: (level: ThinkingLevel) => void;
@@ -60,6 +61,7 @@ export function ModelPickerPopover({
   activeProviderId,
   activeModelId,
   thinkingLevel,
+  effectiveThinkingLevel,
   contextUsage,
   onSelectModel,
   onSelectThinking,
@@ -72,11 +74,16 @@ export function ModelPickerPopover({
   const currentModelInfo = readyProviders
     .flatMap((p) => p.models.map((m) => ({ provider: p.id, model: m })))
     .find((item) => item.provider === activeProviderId && item.model.id === activeModelId);
+  const modelIsNonReasoning = Boolean(currentModelInfo && !currentModelInfo.model.reasoning);
+  const effectiveDiffersFromSelected =
+    Boolean(effectiveThinkingLevel) &&
+    effectiveThinkingLevel !== thinkingLevel &&
+    !modelIsNonReasoning;
 
   return (
     <div
       data-testid="chat-model-popover"
-      className="absolute right-0 bottom-full z-40 mb-2 w-[304px] max-w-full overflow-hidden rounded-[8px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-sidebar)] shadow-2xl"
+      className="absolute right-0 bottom-full z-40 mb-2 w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-[8px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-sidebar)] shadow-2xl"
     >
       <div className="border-b border-[var(--pc-border)] px-3 py-2">
         <div className="flex items-center justify-between gap-2">
@@ -90,29 +97,25 @@ export function ModelPickerPopover({
           )}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-1.5">
-          <span className="text-[10px] text-[var(--pc-text-muted)]">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
+          <span className="shrink-0 whitespace-nowrap text-[10px] text-[var(--pc-text-muted)]">
             {t.chat.thinkingEffortLabel}
           </span>
-          <div className="flex items-center gap-0.5 rounded-[4px] bg-[var(--pc-bg-input)] p-0.5">
+          <div className="flex shrink-0 items-center gap-0.5 rounded-[4px] bg-[var(--pc-bg-input)] p-0.5">
             {THINKING_LEVEL_OPTIONS.map((opt) => {
-              const active = thinkingLevel === opt.value;
-              const disabled = currentModelInfo
-                ? !currentModelInfo.model.reasoning && opt.value !== "off"
-                : false;
+              const active =
+                thinkingLevel === opt.value || (thinkingLevel === "minimal" && opt.value === "low");
               return (
                 <button
                   key={opt.value}
                   type="button"
                   data-testid={`thinking-chip-${opt.value}`}
-                  disabled={disabled}
+                  aria-pressed={active}
                   onClick={() => onSelectThinking(opt.value)}
-                  className={`rounded-[3px] px-1.5 py-0.5 text-[10px] transition-colors ${
+                  className={`cursor-pointer whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-[10px] transition-colors select-none ${
                     active
-                      ? "bg-[var(--pc-accent)] font-medium text-white"
-                      : disabled
-                        ? "cursor-not-allowed text-[var(--pc-text-muted)] opacity-35"
-                        : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+                      ? "bg-[var(--pc-accent)] font-medium text-white shadow-sm"
+                      : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
                   }`}
                 >
                   {opt.label}
@@ -121,6 +124,17 @@ export function ModelPickerPopover({
             })}
           </div>
         </div>
+
+        {modelIsNonReasoning && thinkingLevel !== "off" && (
+          <p className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]">
+            {t.chat.thinkingNonReasoningHint}
+          </p>
+        )}
+        {effectiveDiffersFromSelected && effectiveThinkingLevel && (
+          <p className="mt-1 text-[10px] leading-snug text-[var(--pc-text-muted)]">
+            {t.chat.thinkingClampedHint(effectiveThinkingLevel)}
+          </p>
+        )}
       </div>
 
       <div className="max-h-60 overflow-y-auto py-1">
