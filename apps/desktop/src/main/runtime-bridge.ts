@@ -6,6 +6,7 @@ import type {
   AgentStateSnapshot,
   AgentStreamEvent,
   ResolveApprovalRequest,
+  UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import type { CheckpointStore } from "./checkpoint-store.js";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
@@ -108,6 +109,11 @@ export class DesktopRuntimeBridge {
   async newSession(): Promise<AgentStateSnapshot> {
     const host = await this.ensureHost();
     return host.newSession();
+  }
+
+  async updateConfig(req: UpdateAgentConfigRequest): Promise<AgentStateSnapshot> {
+    const host = await this.ensureHost();
+    return host.updateConfig(req);
   }
 
   async dispose(): Promise<void> {

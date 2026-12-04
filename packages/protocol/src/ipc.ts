@@ -1,6 +1,11 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
-import type { AgentPromptRequest, AgentPromptResponse, AgentStateSnapshot } from "./agent.js";
+import type {
+  AgentPromptRequest,
+  AgentPromptResponse,
+  AgentStateSnapshot,
+  UpdateAgentConfigRequest,
+} from "./agent.js";
 import type {
   ChangeSetFileActionRequest,
   ChangeSetMutationResult,
@@ -85,6 +90,7 @@ export const IPC_CHANNELS = {
   AGENT_ABORT: "picode:agent:abort",
   AGENT_NEW_SESSION: "picode:agent:newSession",
   AGENT_RESOLVE_APPROVAL: "picode:agent:resolveApproval",
+  AGENT_UPDATE_CONFIG: "picode:agent:updateConfig",
   AGENT_STREAM_EVENT: "picode:agent:streamEvent",
   CHANGESET_GET_SNAPSHOT: "picode:changeset:getSnapshot",
   CHANGESET_ACCEPT_FILE: "picode:changeset:acceptFile",
@@ -169,6 +175,7 @@ export interface PicodeBridge {
   abortAgent: () => Promise<void>;
   newAgentSession: () => Promise<AgentStateSnapshot>;
   resolveAgentApproval: (req: ResolveApprovalRequest) => Promise<void>;
+  updateAgentConfig: (req: UpdateAgentConfigRequest) => Promise<AgentStateSnapshot>;
   onAgentEvent: (listener: (event: AgentStreamEvent) => void) => () => void;
   getChangeSetSnapshot: () => Promise<ChangeSetSnapshot>;
   acceptFileChange: (req: ChangeSetFileActionRequest) => Promise<ChangeSetMutationResult>;

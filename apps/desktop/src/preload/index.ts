@@ -48,6 +48,7 @@ import {
   type TerminalInfo,
   type TestProviderConnectionRequest,
   type TestProviderConnectionResult,
+  type UpdateAgentConfigRequest,
   type UpdateSettingsRequest,
   type WorkspaceInfo,
   type WriteFileRequest,
@@ -144,6 +145,8 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.AGENT_NEW_SESSION),
   resolveAgentApproval: (req: ResolveApprovalRequest): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.AGENT_RESOLVE_APPROVAL, req),
+  updateAgentConfig: (req: UpdateAgentConfigRequest): Promise<AgentStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT_UPDATE_CONFIG, req),
   onAgentEvent: (listener: (event: AgentStreamEvent) => void): (() => void) =>
     subscribeEvent(IPC_CHANNELS.AGENT_STREAM_EVENT, listener),
   getChangeSetSnapshot: (): Promise<ChangeSetSnapshot> =>

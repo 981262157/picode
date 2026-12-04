@@ -35,6 +35,7 @@ import {
   TerminalDataEventSchema,
   TerminalExitEventSchema,
   TestProviderConnectionResultSchema,
+  UpdateAgentConfigRequestSchema,
   UpdateSettingsRequestSchema,
   validateSchema,
 } from "../src/index.js";
@@ -120,9 +121,21 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
           supportsImageInput: true,
         },
         thinkingLevel: "medium",
+        permissionMode: "ask",
+        conversationMode: "agent",
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
+        contextUsage: { tokens: 1200, contextWindow: 128000, percent: 0.94 },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(UpdateAgentConfigRequestSchema, {
+        provider: "anthropic",
+        modelId: "claude-sonnet-4",
+        thinkingLevel: "high",
+        permissionMode: "auto",
+        conversationMode: "ask",
       }).ok,
     ).toBe(true);
   });

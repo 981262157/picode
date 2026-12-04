@@ -10,11 +10,14 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type {
+  AgentConversationMode,
+  AgentPermissionMode,
   AgentPromptRequest,
   AgentPromptResponse,
   AgentStateSnapshot,
   AgentStreamEvent,
   ThinkingLevel,
+  UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import {
   createSafetyGuardExtension,
@@ -108,6 +111,9 @@ export class PiSessionHost {
   private unsubSession: (() => void) | null = null;
   private activeRunPromise: Promise<void> | null = null;
   private disposed = false;
+  private permissionMode: AgentPermissionMode;
+  private conversationMode: AgentConversationMode = "agent";
+  private defaultToolNames: string[] = [];
 
   private pendingTextDelta = "";
   private pendingThinkingDelta = "";
@@ -122,6 +128,7 @@ export class PiSessionHost {
     this.onBeforeFileMutation = options.onBeforeFileMutation;
     this.onAfterFileMutation = options.onAfterFileMutation;
     this.onRunStarting = options.onRunStarting;
+    this.permissionMode = options.settingsService.getPermissionMode();
   }
 
   static async create(options: PiSessionHostOptions): Promise<PiSessionHost> {
@@ -222,6 +229,8 @@ export class PiSessionHost {
           extensionFactories: [
             createSafetyGuardExtension({
               workspaceRoot: cwd,
+              getPermissionMode: () => this.permissionMode,
+              getConversationMode: () => this.conversationMode,
               onApprovalRequired: async (req) => {
                 const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
                 if (this.disposed) {
@@ -438,12 +447,26 @@ export class PiSessionHost {
 
     runtime.setRebindSession(async (nextSession) => {
       await nextSession.bindExtensions({});
+      this.defaultToolNames = [...nextSession.getActiveToolNames()];
+      this.applyConversationModeTools(nextSession);
       this.attachSessionListeners(nextSession);
     });
 
     await runtime.session.bindExtensions({});
+    this.defaultToolNames = [...runtime.session.getActiveToolNames()];
+    this.applyConversationModeTools(runtime.session);
     this.attachSessionListeners(runtime.session);
     this.runtime = runtime;
+  }
+
+  private applyConversationModeTools(session: AgentSession): void {
+    if (this.conversationMode === "ask") {
+      session.setActiveToolsByName(this.defaultToolNames.includes("read") ? ["read"] : []);
+      return;
+    }
+    if (this.defaultToolNames.length > 0) {
+      session.setActiveToolsByName(this.defaultToolNames);
+    }
   }
 
   private requireRuntime(): AgentSessionRuntime {
@@ -458,6 +481,20 @@ export class PiSessionHost {
     const session = runtime.session;
     const model = session.model;
 
+    let contextUsage: AgentStateSnapshot["contextUsage"] = null;
+    try {
+      const raw = session.getContextUsage();
+      if (raw) {
+        contextUsage = {
+          tokens: raw.tokens ?? null,
+          contextWindow: raw.contextWindow,
+          percent: raw.percent ?? null,
+        };
+      }
+    } catch {
+      contextUsage = null;
+    }
+
     return {
       sessionId: session.sessionId,
       cwd: this.cwd,
@@ -471,10 +508,51 @@ export class PiSessionHost {
           }
         : null,
       thinkingLevel: clampThinking(session.thinkingLevel),
+      permissionMode: this.permissionMode,
+      conversationMode: this.conversationMode,
       activeTools: session.getActiveToolNames(),
       pendingSteering: [...session.getSteeringMessages()],
       pendingFollowUp: [...session.getFollowUpMessages()],
+      contextUsage,
     };
+  }
+
+  async updateConfig(req: UpdateAgentConfigRequest): Promise<AgentStateSnapshot> {
+    const runtime = this.requireRuntime();
+    const session = runtime.session;
+
+    if (req.provider && req.modelId) {
+      await this.settingsService.updateSettings({
+        defaultProvider: req.provider,
+        defaultModel: req.modelId,
+      });
+      const candidate = this.settingsService.getModelRuntime().getModel(req.provider, req.modelId);
+      if (
+        candidate &&
+        this.settingsService.getModelRuntime().hasConfiguredAuth(candidate.provider)
+      ) {
+        await session.setModel(candidate);
+      }
+    }
+
+    if (req.thinkingLevel !== undefined) {
+      await this.settingsService.updateSettings({
+        defaultThinkingLevel: req.thinkingLevel,
+      });
+      session.setThinkingLevel(req.thinkingLevel);
+    }
+
+    if (req.permissionMode !== undefined) {
+      this.permissionMode = req.permissionMode;
+      await this.settingsService.setPermissionMode(req.permissionMode);
+    }
+
+    if (req.conversationMode !== undefined) {
+      this.conversationMode = req.conversationMode;
+      this.applyConversationModeTools(session);
+    }
+
+    return this.getStateSnapshot();
   }
 
   async setWorkspaceRoot(cwd: string): Promise<AgentStateSnapshot> {
@@ -485,6 +563,7 @@ export class PiSessionHost {
   }
 
   async syncFromSettings(): Promise<AgentStateSnapshot> {
+    this.permissionMode = this.settingsService.getPermissionMode();
     const runtime = this.requireRuntime();
     if (runtime.session.isStreaming) {
       return this.getStateSnapshot();

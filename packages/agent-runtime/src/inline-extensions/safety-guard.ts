@@ -9,7 +9,12 @@ import {
   type ToolCallEvent,
   type ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { normalizePathSlashes, type SafetyRiskLevel } from "@picode/protocol";
+import {
+  type AgentConversationMode,
+  type AgentPermissionMode,
+  normalizePathSlashes,
+  type SafetyRiskLevel,
+} from "@picode/protocol";
 
 export interface SafetyApprovalRequest {
   approvalId: string;
@@ -33,6 +38,10 @@ export interface FileMutationResultHookEvent extends FileMutationHookEvent {
 export interface SafetyGuardOptions {
   /** Workspace root directory; file mutations outside this directory are blocked. */
   workspaceRoot: string;
+  /** Dynamic permission policy getter (`ask` | `auto` | `readOnly`). Defaults to `ask`. */
+  getPermissionMode?: () => AgentPermissionMode;
+  /** Dynamic conversation mode getter (`agent` | `ask`). Defaults to `agent`. */
+  getConversationMode?: () => AgentConversationMode;
   /** Interactive confirmation hook for Level 1 commands. Returns true to allow, false to deny. */
   onApprovalRequired?: (request: SafetyApprovalRequest) => Promise<boolean>;
   /** Notification callback emitted whenever a tool call is blocked or denied. */
@@ -207,8 +216,25 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
     name: "picode-safety-guard",
     factory: (pi: ExtensionAPI) => {
       pi.on("tool_call", async (event): Promise<ToolCallEventResult | undefined> => {
+        const permissionMode = options.getPermissionMode?.() ?? "ask";
+        const conversationMode = options.getConversationMode?.() ?? "agent";
+        const readOnlyLocked = permissionMode === "readOnly" || conversationMode === "ask";
+
         const mutationPath = getMutationPath(event);
         if (mutationPath !== undefined) {
+          if (readOnlyLocked) {
+            const reason =
+              conversationMode === "ask"
+                ? `Blocked ${event.toolName} in Ask (read-only) mode`
+                : `Blocked ${event.toolName} under Read-Only permission policy`;
+            options.onBlocked?.({
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              reason,
+            });
+            return { block: true, reason };
+          }
+
           const check = isAllowedWorkspacePath(options.workspaceRoot, mutationPath);
           if (!check.allowed || !check.relPath) {
             const reason = check.reason ?? `Blocked path: ${mutationPath}`;
@@ -232,10 +258,6 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
         const command = getShellCommand(event);
         if (command !== undefined) {
           const classification = classifyShellCommand(command);
-          if (classification.riskLevel === "safe") {
-            return undefined;
-          }
-
           if (classification.riskLevel === "block") {
             options.onBlocked?.({
               toolCallId: event.toolCallId,
@@ -243,6 +265,27 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
               reason: classification.reason,
             });
             return { block: true, reason: classification.reason };
+          }
+
+          if (readOnlyLocked) {
+            const reason =
+              conversationMode === "ask"
+                ? `Blocked shell command in Ask (read-only) mode: ${command}`
+                : `Blocked shell command under Read-Only permission policy: ${command}`;
+            options.onBlocked?.({
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              reason,
+            });
+            return { block: true, reason };
+          }
+
+          if (classification.riskLevel === "safe") {
+            return undefined;
+          }
+
+          if (permissionMode === "auto") {
+            return undefined;
           }
 
           if (options.onApprovalRequired) {

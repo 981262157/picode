@@ -5,8 +5,10 @@ import type {
   AgentStreamEvent,
   AgentTextAttachment,
   PendingApproval,
+  UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { create } from "zustand";
+import { useSettingsStore } from "./settings-store";
 
 export interface ChatToolCall {
   id: string;
@@ -54,6 +56,7 @@ interface ChatStoreState {
   setPanelVisible: (visible: boolean) => void;
   setPanelWidth: (width: number) => void;
   hydrateAgentState: () => Promise<void>;
+  updateAgentConfig: (req: UpdateAgentConfigRequest) => Promise<void>;
   sendPrompt: (text: string, mode?: AgentPromptMode, options?: SendPromptOptions) => Promise<void>;
   resolveApproval: (approvalId: string, approved: boolean) => Promise<void>;
   abortRun: () => Promise<void>;
@@ -125,6 +128,28 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         pendingSteering: snapshot.pendingSteering,
         pendingFollowUp: snapshot.pendingFollowUp,
       });
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  updateAgentConfig: async (req) => {
+    set({ errorMessage: null });
+    try {
+      const snapshot = await window.picodeBridge.updateAgentConfig(req);
+      set({
+        agentState: snapshot,
+        isStreaming: snapshot.isStreaming,
+        pendingSteering: snapshot.pendingSteering,
+        pendingFollowUp: snapshot.pendingFollowUp,
+      });
+      if (
+        req.provider !== undefined ||
+        req.modelId !== undefined ||
+        req.thinkingLevel !== undefined
+      ) {
+        void useSettingsStore.getState().hydrateSettings();
+      }
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
     }
@@ -427,5 +452,13 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
           return state;
       }
     });
+    if (event.type === "run_end") {
+      void window.picodeBridge
+        ?.getAgentState?.()
+        .then((snapshot) => {
+          set((s) => (s.agentState ? { agentState: snapshot } : s));
+        })
+        .catch(() => undefined);
+    }
   },
 }));

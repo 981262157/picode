@@ -16,9 +16,12 @@ describe("useChatStore (Slice 1.5)", () => {
           supportsImageInput: true,
         },
         thinkingLevel: "medium" as const,
+        permissionMode: "ask" as const,
+        conversationMode: "agent" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
+        contextUsage: null,
       })),
       sendAgentPrompt: vi.fn(async () => ({
         sessionId: "sess-1",
@@ -36,11 +39,40 @@ describe("useChatStore (Slice 1.5)", () => {
           supportsImageInput: true,
         },
         thinkingLevel: "medium" as const,
+        permissionMode: "ask" as const,
+        conversationMode: "agent" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
+        contextUsage: null,
       })),
       resolveAgentApproval: vi.fn(async () => {}),
+      updateAgentConfig: vi.fn(async (req) => ({
+        sessionId: "sess-1",
+        cwd: "D:/mock-ws",
+        isStreaming: false,
+        activeModel:
+          req.provider && req.modelId
+            ? {
+                provider: req.provider,
+                id: req.modelId,
+                name: req.modelId,
+                supportsImageInput: true,
+              }
+            : {
+                provider: "openai",
+                id: "gpt-4.1-mini",
+                name: "GPT-4.1 mini",
+                supportsImageInput: true,
+              },
+        thinkingLevel: req.thinkingLevel ?? ("medium" as const),
+        permissionMode: req.permissionMode ?? ("ask" as const),
+        conversationMode: req.conversationMode ?? ("agent" as const),
+        activeTools: req.conversationMode === "ask" ? ["read"] : ["read", "bash", "edit", "write"],
+        pendingSteering: [],
+        pendingFollowUp: [],
+        contextUsage: null,
+      })),
     };
 
     vi.stubGlobal("window", { picodeBridge: mockBridge });
@@ -158,5 +190,13 @@ describe("useChatStore (Slice 1.5)", () => {
       approved: true,
     });
     expect(useChatStore.getState().pendingApprovals).toHaveLength(0);
+
+    await useChatStore.getState().updateAgentConfig({
+      permissionMode: "auto",
+      conversationMode: "ask",
+    });
+    expect(useChatStore.getState().agentState?.permissionMode).toBe("auto");
+    expect(useChatStore.getState().agentState?.conversationMode).toBe("ask");
+    expect(useChatStore.getState().agentState?.activeTools).toEqual(["read"]);
   });
 });

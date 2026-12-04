@@ -1118,6 +1118,67 @@ async function runSmokeVerification(
       })()
     `);
 
+    const composerSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+
+        // 1) Permission popover switch (ask -> auto -> ask)
+        document.querySelector('[data-testid="chat-permission-btn"]')?.click();
+        while (!document.querySelector('[data-testid="chat-permission-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawPermPopover = Boolean(document.querySelector('[data-testid="chat-permission-popover"]'));
+        document.querySelector('[data-testid="permission-option"][data-mode="auto"]')?.click();
+        while (document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") !== "auto" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const switchedToAuto = document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") === "auto";
+        document.querySelector('[data-testid="chat-permission-btn"]')?.click();
+        document.querySelector('[data-testid="permission-option"][data-mode="ask"]')?.click();
+
+        // 2) Conversation mode popover switch (agent -> ask -> agent)
+        document.querySelector('[data-testid="chat-mode-btn"]')?.click();
+        while (!document.querySelector('[data-testid="chat-mode-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawModePopover = Boolean(document.querySelector('[data-testid="chat-mode-popover"]'));
+        document.querySelector('[data-testid="mode-option-ask"]')?.click();
+        while (document.querySelector('[data-testid="chat-mode-btn"]')?.getAttribute("data-mode") !== "ask" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const switchedToAskMode = document.querySelector('[data-testid="chat-mode-btn"]')?.getAttribute("data-mode") === "ask";
+        document.querySelector('[data-testid="chat-mode-btn"]')?.click();
+        document.querySelector('[data-testid="mode-option-agent"]')?.click();
+
+        // 3) Antigravity-style Model Picker popover
+        document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
+        while (!document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawModelPopover = Boolean(document.querySelector('[data-testid="chat-model-popover"]'));
+        const modelItems = Array.from(document.querySelectorAll('[data-testid="model-picker-item"]'));
+        const hasConfiguredModels = modelItems.some((el) => el.getAttribute("data-provider") === "openai");
+        const targetItem = modelItems.find((el) => el.getAttribute("data-provider") === "openai" && el.getAttribute("data-active") !== "true") ?? modelItems.find((el) => el.getAttribute("data-provider") === "openai");
+        const pickedModelId = targetItem?.getAttribute("data-model") ?? null;
+        if (targetItem instanceof HTMLElement) targetItem.click();
+        while (document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const modelPopoverClosedAfterPick = !document.querySelector('[data-testid="chat-model-popover"]');
+
+        return {
+          sawPermPopover,
+          switchedToAuto,
+          sawModePopover,
+          switchedToAskMode,
+          sawModelPopover,
+          hasConfiguredModels,
+          pickedModelId,
+          modelPopoverClosedAfterPick,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1141,6 +1202,7 @@ async function runSmokeVerification(
           ...runnerSetup,
           ...runnerSmoke,
         },
+        composerSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -1216,6 +1278,13 @@ async function runSmokeVerification(
       runnerSmoke.sawPkgScript &&
       runnerSmoke.pkgScriptOutputOk &&
       runnerSmoke.pkgScriptExitZero &&
+      composerSmoke.sawPermPopover &&
+      composerSmoke.switchedToAuto &&
+      composerSmoke.sawModePopover &&
+      composerSmoke.switchedToAskMode &&
+      composerSmoke.sawModelPopover &&
+      composerSmoke.hasConfiguredModels &&
+      composerSmoke.modelPopoverClosedAfterPick &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&

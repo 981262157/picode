@@ -30,6 +30,7 @@ import {
   SetWorkspaceRootRequestSchema,
   StartRunRequestSchema,
   TestProviderConnectionRequestSchema,
+  UpdateAgentConfigRequestSchema,
   UpdateSettingsRequestSchema,
   WriteFileRequestSchema,
   WriteTerminalRequestSchema,
@@ -285,6 +286,11 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.AGENT_RESOLVE_APPROVAL, (_event, rawPayload: unknown) => {
     const req = parseSchema(ResolveApprovalRequestSchema, rawPayload, "ResolveApprovalRequest");
     return runtimeBridge.resolveApproval(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_UPDATE_CONFIG, (_event, rawPayload: unknown) => {
+    const req = parseSchema(UpdateAgentConfigRequestSchema, rawPayload, "UpdateAgentConfigRequest");
+    return runtimeBridge.updateConfig(req);
   });
 
   ipcMain.handle(IPC_CHANNELS.CHANGESET_GET_SNAPSHOT, () => {

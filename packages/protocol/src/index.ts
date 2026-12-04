@@ -1,8 +1,14 @@
 export {
   type AgentActiveModel,
   AgentActiveModelSchema,
+  type AgentContextUsage,
+  AgentContextUsageSchema,
+  type AgentConversationMode,
+  AgentConversationModeSchema,
   type AgentImageAttachment,
   AgentImageAttachmentSchema,
+  type AgentPermissionMode,
+  AgentPermissionModeSchema,
   type AgentPromptDisposition,
   AgentPromptDispositionSchema,
   type AgentPromptMode,
@@ -17,6 +23,8 @@ export {
   AgentTextAttachmentSchema,
   type AllowedImageMimeType,
   AllowedImageMimeTypeSchema,
+  type UpdateAgentConfigRequest,
+  UpdateAgentConfigRequestSchema,
 } from "./agent.js";
 export {
   type ChangeKind,

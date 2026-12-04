@@ -4,17 +4,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CornerDownRight,
   FileDiff,
   FileText,
-  ListPlus,
-  Paperclip,
   Plus,
   RotateCcw,
-  Send,
   ShieldAlert,
   Sparkles,
-  Square,
   X,
 } from "lucide-react";
 import {
@@ -39,6 +34,7 @@ import {
   type StagedImageItem,
   type StagedTextItem,
 } from "./attachment-utils";
+import { ComposerToolbar } from "./ComposerToolbar";
 import { MarkdownView } from "./MarkdownView";
 import { ToolCallCard } from "./ToolCallCard";
 
@@ -124,6 +120,7 @@ export function AiChatPanel() {
   const setPanelWidth = useChatStore((s) => s.setPanelWidth);
   const sendPrompt = useChatStore((s) => s.sendPrompt);
   const resolveApproval = useChatStore((s) => s.resolveApproval);
+  const updateAgentConfig = useChatStore((s) => s.updateAgentConfig);
   const abortRun = useChatStore((s) => s.abortRun);
   const newSession = useChatStore((s) => s.newSession);
 
@@ -293,12 +290,6 @@ export function AiChatPanel() {
     }
   };
 
-  const activeModelLabel = agentState?.activeModel
-    ? `${agentState.activeModel.provider}/${agentState.activeModel.id}`
-    : settings?.defaultProvider && settings?.defaultModel
-      ? `${settings.defaultProvider}/${settings.defaultModel}`
-      : t.chat.noModelConfigured;
-
   return (
     <aside
       data-testid="ai-panel"
@@ -337,14 +328,6 @@ export function AiChatPanel() {
           </div>
 
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => openSettings(agentState?.activeModel ? "models" : "providers")}
-              className="max-w-[140px] truncate rounded bg-[var(--pc-bg-hover)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-active)]"
-              title={activeModelLabel}
-            >
-              {activeModelLabel}
-            </button>
             <button
               type="button"
               data-testid="chat-new-btn"
@@ -711,7 +694,7 @@ export function AiChatPanel() {
             }}
           />
 
-          <div className="rounded-[5px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-2 focus-within:border-[var(--pc-accent)]">
+          <div className="rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-2 focus-within:border-[var(--pc-accent)]">
             <textarea
               data-testid="chat-input"
               rows={2}
@@ -723,63 +706,17 @@ export function AiChatPanel() {
               className="w-full resize-none bg-transparent text-xs text-[var(--pc-text-bright)] outline-none placeholder:text-[var(--pc-text-muted)]"
             />
 
-            <div className="mt-1.5 flex items-center justify-between gap-1.5">
-              <button
-                type="button"
-                data-testid="chat-attach-btn"
-                title={t.chat.attachFiles}
-                onClick={() => fileInputRef.current?.click()}
-                className="rounded-[3px] p-1 text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-              </button>
-
-              <div className="flex items-center gap-1.5">
-                {isStreaming ? (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="chat-steer-btn"
-                      disabled={!hasContentToSend}
-                      onClick={() => dispatchMessage("steer")}
-                      className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
-                    >
-                      <CornerDownRight className="h-3 w-3" />
-                      <span>{t.chat.steer}</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="chat-followup-btn"
-                      disabled={!hasContentToSend}
-                      onClick={() => dispatchMessage("followUp")}
-                      className="flex items-center gap-1 rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
-                    >
-                      <ListPlus className="h-3 w-3" />
-                      <span>{t.chat.followUp}</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="chat-abort-btn"
-                      onClick={() => void abortRun()}
-                      className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-danger-btn)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-danger-btn-hover)]"
-                    >
-                      <Square className="h-3 w-3 fill-current" />
-                      <span>{t.chat.stop}</span>
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="submit"
-                    data-testid="chat-send-btn"
-                    disabled={!hasContentToSend}
-                    className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-accent-hover)] disabled:opacity-40"
-                  >
-                    <Send className="h-3 w-3" />
-                    <span>{t.chat.send}</span>
-                  </button>
-                )}
-              </div>
-            </div>
+            <ComposerToolbar
+              agentState={agentState}
+              settings={settings}
+              isStreaming={isStreaming}
+              hasContentToSend={hasContentToSend}
+              onAttachClick={() => fileInputRef.current?.click()}
+              onDispatchMessage={dispatchMessage}
+              onAbortRun={() => void abortRun()}
+              onUpdateConfig={updateAgentConfig}
+              onOpenSettings={(tab) => openSettings(tab)}
+            />
           </div>
         </form>
       </div>

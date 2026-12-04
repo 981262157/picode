@@ -186,10 +186,10 @@ d:\vscode\picode\
 │               ├── i18n/               # en-US 默认英文界面 + zh-CN 可切换语言包
 │               ├── features/workbench/ # TitleBar / BottomPanel / StatusBar
 │               ├── features/explorer/  # 懒加载工作区 FileTree
-│               ├── features/editor/    # CodeEditorPane / EditorTabs (含 ▶ Run) / run-resolver [规划] / diagnostics-markers
-│               ├── features/terminal/  # TerminalView (xterm.js) / ProblemsView
+│               ├── features/editor/    # CodeEditorPane / EditorTabs (含 ▶ Run) / run-resolver [Slice 2.5] / diagnostics-markers
+│               ├── features/terminal/  # TerminalView / RunTerminalView / ProblemsView
 │               ├── features/preview/   # Live Preview 控制条与 Console 报错桥接 [Slice 3.5]
-│               ├── features/ai-panel/  # AiChatPanel / MarkdownView / ToolCallCard / attachment-utils
+│               ├── features/ai-panel/  # AiChatPanel / ComposerToolbar / ModelPickerPopover / MarkdownView / ToolCallCard / attachment-utils
 │               ├── features/settings/  # SettingsModal / OnboardingModal / Providers & Appearance
 │               └── features/insights/  # SQLite Trace 可视化看板 [Slice 4.1]
 │
@@ -283,8 +283,12 @@ sequenceDiagram
    - **Level 0（白名单自动放行）**：只读检索与安全测试（`git status`、`rg`、`npm test` 等）。
    - **Level 1（通过 IPC 弹窗由用户确认）**：安装依赖、构建、删除/移动文件。
    - **Level 2（强制阻断）**：破坏性系统命令或疑似敏感环境变量外泄命令。
-3. **MCP 工具门禁**：对来自 `createMcpExtension()` 的高风险写类工具（如执行 SQL 写操作、浏览器提交表单、GitHub 创建 PR）统一走 Level 1 确认卡片。
-4. **Web 预览隔离**：Live Preview 使用 Electron `WebContentsView` 配合独立 `session` Partition 与 `sandbox: true`，仅通过受控机制监听 Console/PageError，禁止预览页访问本地 IPC。
+3. **动态审批策略开关（`permissionMode`）**：
+   - **`ask`（默认 / 每次询问）**：Level 0 自动放行，Level 1 弹出审批卡片，写操作进入 ChangeSet。
+   - **`auto`（自动审批）**：自动放行工作区内的 Level 1 Shell 命令（跳过逐次确认卡片），但 **Level 2 破坏性系统命令、外泄命令及 `.git`/`.env`/工作区外写入仍强制阻断**。
+   - **`readOnly`（只读沙箱）**：仅允许只读检查（`read`），直接拦截所有 `write` / `edit` 与 `bash` / `powershell` 执行。
+4. **MCP 工具门禁**：对来自 `createMcpExtension()` 的高风险写类工具（如执行 SQL 写操作、浏览器提交表单、GitHub 创建 PR）统一走 Level 1 确认卡片。
+5. **Web 预览隔离**：Live Preview 使用 Electron `WebContentsView` 配合独立 `session` Partition 与 `sandbox: true`，仅通过受控机制监听 Console/PageError，禁止预览页访问本地 IPC。
 
 ### 4.6 模型、密钥与设置中心（Settings & Credentials Center）
 
@@ -302,9 +306,15 @@ sequenceDiagram
    - **Models & Compaction**：分别为 Chat / Builder / Inline Edit 指定默认模型与 Thinking Level，配置 Compaction 开关与上下文阈值（写入 `SettingsManager` 并 `flush()`）。
    - **MCP Servers**：可视化增删与启停 `mcp.json` 中的 Stdio / HTTP 服务，展示当前暴露的工具列表与连接状态。
    - **Safety & Rules**：配置 Shell 自动放行白名单、先审后写（Pending Diff）策略开关、管理全局与项目 Rules。
-4. **快捷状态栏切换器**：AI 面板底部常驻当前模型与模式下拉菜单，支持对话过程中一键切换模型。
+4. **输入框底栏控制条与 Antigravity 风格上浮模型选择器（Composer Toolbar）**：
+   - 将 AI 对话输入框底栏收敛为紧凑的一体化操作条（从左到右）：
+     1. **`+` 上下文/附件按钮**：触发图片/日志上传或后续 `@file` 快捷引用；
+     2. **权限控制切换器（`🛡️ 每次询问 / 自动审批 / 仅只读 ⌄`）**：直连 `SafetyGuard` 的实时策略开关（默认 `ask`，可在不丢对话的情况下即时切换 `auto` / `readOnly`）；
+     3. **对话模式切换器（`🤖 Agent / Ask ⌄`）**：通过 Pi 原生 `session.setActiveToolsByName()` 切换全工具编码（`agent`：`read`/`bash`/`edit`/`write`）与只读问答（`ask`：`read`）；`Builder (SOLO)` 在 Phase 3（Slice 3.2）接入同一选择器；
+     4. **上浮模型选择器（`✦ Model ⌄`）**：点击触发按钮向上弹出浮动列表——头部展示模型标题与快捷 **Thinking Level（`Off`/`Low`/`Med`/`High`/`XHigh`）** 开关；中部按已配置厂商分组展示可用模型（图标、上下文窗口、推理标识与选中勾选 `✓`，点击调用 `session.setModel()` 无损实时热切并同步默认配置），下方以弱化行展示未配置 Key 的厂商并支持一键跳入设置中心；底部展示当前会话上下文占用进度（基于 Pi `getContextUsage()`）及“管理模型与密钥”入口；
+     5. **紧凑发送/停止操作区（`[↑]` / 停止与插队按钮）**：待发送态使用紧凑圆角箭头按钮；语音输入（`🎙️`）列为后续可选扩展，未接入前不展示占位假按钮。
 
-### 4.7 一键运行代码流（Editor Run Triangle Action，规划中）
+### 4.7 一键运行代码流（Editor Run Triangle Action，已完成 Slice 2.5）
 
 针对本地代码文件与项目脚本提供“点击编辑器右上角三角按钮即运行”的原生 IDE 体验，直接复用现有 `PtyManager`（`node-pty`）与 `xterm.js` 终端基础设施，不另起割裂的输出面板：
 

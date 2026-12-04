@@ -258,4 +258,182 @@ describe("Slice 2.4 safety-guard & PiSessionHost approval/mutation hooks", () =>
       await server.close();
     }
   }, 15_000);
+
+  it("enforces live permissionMode (auto / readOnly) and conversationMode (ask) without rebuilding", async () => {
+    const agentDir = makeTempDir("picode-safety-modes-");
+    const ws = makeTempDir("picode-safety-modes-ws-");
+    writeFileSync(join(ws, "note.txt"), "INIT_NOTE", "utf8");
+
+    let turn = 0;
+    const server = await startMockSseServer((_req, res) => {
+      turn++;
+      if (turn === 1) {
+        writeSseChunks(res, [
+          {
+            id: "m1",
+            object: "chat.completion.chunk",
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_auto_cmd",
+                      type: "function",
+                      function: {
+                        name: "bash",
+                        arguments: JSON.stringify({ command: 'node -e "console.log(554433)"' }),
+                      },
+                    },
+                    {
+                      index: 1,
+                      id: "call_auto_block",
+                      type: "function",
+                      function: {
+                        name: "bash",
+                        arguments: JSON.stringify({ command: "rm -rf /" }),
+                      },
+                    },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+            ],
+          },
+        ]);
+        return;
+      }
+
+      if (turn === 2) {
+        writeSseChunks(res, [
+          {
+            id: "m2",
+            object: "chat.completion.chunk",
+            choices: [
+              {
+                index: 0,
+                delta: { role: "assistant", content: "Auto done." },
+                finish_reason: "stop",
+              },
+            ],
+          },
+        ]);
+        return;
+      }
+
+      if (turn === 3) {
+        writeSseChunks(res, [
+          {
+            id: "m3",
+            object: "chat.completion.chunk",
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_ro_write",
+                      type: "function",
+                      function: {
+                        name: "write",
+                        arguments: JSON.stringify({ path: "note.txt", content: "OVERWRITTEN" }),
+                      },
+                    },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+            ],
+          },
+        ]);
+        return;
+      }
+
+      writeSseChunks(res, [
+        {
+          id: "m4",
+          object: "chat.completion.chunk",
+          choices: [
+            {
+              index: 0,
+              delta: { role: "assistant", content: "ReadOnly done." },
+              finish_reason: "stop",
+            },
+          ],
+        },
+      ]);
+    });
+
+    const settingsService = await SettingsCenterService.create({ agentDir, cwd: ws });
+    await settingsService.saveProviderConfig({
+      providerId: "mock-modes",
+      providerName: "Mock Modes",
+      baseUrl: server.baseUrl,
+      api: "openai-completions",
+      apiKey: "sk-mock-modes-1234",
+      customModels: [{ id: "m-1", name: "M1", reasoning: true }],
+    });
+
+    const events: AgentStreamEvent[] = [];
+    const host = await PiSessionHost.create({
+      settingsService,
+      agentDir,
+      cwd: ws,
+      onEvent: (ev) => events.push(ev),
+    });
+
+    try {
+      const updatedAuto = await host.updateConfig({
+        provider: "mock-modes",
+        modelId: "m-1",
+        thinkingLevel: "high",
+        permissionMode: "auto",
+      });
+      expect(updatedAuto.permissionMode).toBe("auto");
+      expect(updatedAuto.thinkingLevel).toBe("high");
+      expect(settingsService.getPermissionMode()).toBe("auto");
+
+      await host.sendPrompt({ text: "Run in auto mode" });
+      await waitForEvent(
+        events,
+        (e): e is Extract<AgentStreamEvent, { type: "run_end" }> => e.type === "run_end",
+      );
+
+      // Level 1 auto-approved without approval_requested, while Level 2 stayed hard-blocked
+      expect(events.some((e) => e.type === "approval_requested")).toBe(false);
+      expect(
+        events.find((e) => e.type === "tool_end" && e.toolCallId === "call_auto_cmd"),
+      ).toMatchObject({ isError: false });
+      expect(
+        events.some((e) => e.type === "tool_blocked" && e.toolCallId === "call_auto_block"),
+      ).toBe(true);
+
+      const eventsCountBeforeRo = events.length;
+      const updatedRo = await host.updateConfig({ permissionMode: "readOnly" });
+      expect(updatedRo.permissionMode).toBe("readOnly");
+
+      await host.sendPrompt({ text: "Try write in readOnly" });
+      await waitForEvent(
+        events,
+        (e): e is Extract<AgentStreamEvent, { type: "run_end" }> =>
+          e.type === "run_end" && events.indexOf(e) >= eventsCountBeforeRo,
+      );
+      expect(readFileSync(join(ws, "note.txt"), "utf8")).toBe("INIT_NOTE");
+
+      const askState = await host.updateConfig({ conversationMode: "ask", permissionMode: "ask" });
+      expect(askState.conversationMode).toBe("ask");
+      expect(askState.activeTools).toEqual(["read"]);
+
+      const agentRestored = await host.updateConfig({ conversationMode: "agent" });
+      expect(agentRestored.conversationMode).toBe("agent");
+      expect(agentRestored.activeTools.length).toBeGreaterThan(1);
+    } finally {
+      await host.dispose();
+      await server.close();
+    }
+  }, 15_000);
 });

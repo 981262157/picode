@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type {
+  AgentPermissionMode,
   AuthSource,
   DeleteCustomProviderRequest,
   ProviderModelSummary,
@@ -36,6 +37,7 @@ interface UiPreferencesFile {
   theme: UiTheme;
   locale: UiLocale;
   onboardingCompleted: boolean;
+  permissionMode: AgentPermissionMode;
 }
 
 interface CustomModelConfig {
@@ -157,6 +159,7 @@ export class SettingsCenterService {
     theme: "dark",
     locale: "en",
     onboardingCompleted: false,
+    permissionMode: "ask",
   };
   private opQueue: Promise<unknown> = Promise.resolve();
 
@@ -210,10 +213,13 @@ export class SettingsCenterService {
 
   private loadPreferencesFromDisk(): void {
     const parsed = readJsonFileSafe<Partial<UiPreferencesFile>>(this.preferencesPath);
+    const rawPermission = parsed?.permissionMode;
     this.preferences = {
       theme: parsed?.theme === "light" ? "light" : "dark",
       locale: parsed?.locale === "zh-CN" ? "zh-CN" : "en",
       onboardingCompleted: parsed?.onboardingCompleted === true,
+      permissionMode:
+        rawPermission === "auto" || rawPermission === "readOnly" ? rawPermission : "ask",
     };
   }
 
@@ -316,6 +322,19 @@ export class SettingsCenterService {
 
   getUiPreferences(): UiPreferencesFile {
     return { ...this.preferences };
+  }
+
+  getPermissionMode(): AgentPermissionMode {
+    return this.preferences.permissionMode;
+  }
+
+  async setPermissionMode(permissionMode: AgentPermissionMode): Promise<void> {
+    await this.enqueue(async () => {
+      if (this.preferences.permissionMode !== permissionMode) {
+        this.preferences.permissionMode = permissionMode;
+        this.savePreferencesToDisk();
+      }
+    });
   }
 
   private buildStateSnapshot(): SettingsState {
