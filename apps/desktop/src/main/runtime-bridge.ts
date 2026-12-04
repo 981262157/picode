@@ -5,11 +5,16 @@ import type {
   AgentPromptResponse,
   AgentStateSnapshot,
   AgentStreamEvent,
+  ResolveApprovalRequest,
 } from "@picode/protocol";
+import type { CheckpointStore } from "./checkpoint-store.js";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
+import type { DesktopDiagnosticsService } from "./diagnostics-service.js";
 
 export interface DesktopRuntimeBridgeOptions {
   credentialsStorePromise: Promise<DesktopCredentialsStore>;
+  checkpointStore: CheckpointStore;
+  diagnosticsService: DesktopDiagnosticsService;
   initialCwd?: string;
   onEvent?: (event: AgentStreamEvent) => void;
 }
@@ -20,6 +25,8 @@ export interface DesktopRuntimeBridgeOptions {
  */
 export class DesktopRuntimeBridge {
   private readonly credentialsStorePromise: Promise<DesktopCredentialsStore>;
+  private readonly checkpointStore: CheckpointStore;
+  private readonly diagnosticsService: DesktopDiagnosticsService;
   private readonly onEvent?: (event: AgentStreamEvent) => void;
   private currentCwd: string;
   private hostPromise: Promise<PiSessionHost> | null = null;
@@ -27,6 +34,8 @@ export class DesktopRuntimeBridge {
 
   constructor(options: DesktopRuntimeBridgeOptions) {
     this.credentialsStorePromise = options.credentialsStorePromise;
+    this.checkpointStore = options.checkpointStore;
+    this.diagnosticsService = options.diagnosticsService;
     this.currentCwd = options.initialCwd ?? homedir();
     this.onEvent = options.onEvent;
   }
@@ -43,6 +52,18 @@ export class DesktopRuntimeBridge {
           agentDir: credentialsStore.getAgentDir(),
           cwd: this.currentCwd,
           onEvent: this.onEvent,
+          onRunStarting: ({ sessionId, promptText }) => {
+            this.checkpointStore.beginRun(sessionId, promptText);
+          },
+          onBeforeFileMutation: ({ relPath }) => {
+            this.checkpointStore.recordBeforeMutation(relPath);
+          },
+          onAfterFileMutation: ({ relPath, isError }) => {
+            this.checkpointStore.recordAfterMutation(relPath, isError);
+            if (!isError) {
+              this.diagnosticsService.notifyFilesystemMutation(relPath);
+            }
+          },
         });
       })();
     }
@@ -70,6 +91,12 @@ export class DesktopRuntimeBridge {
   async sendPrompt(req: AgentPromptRequest): Promise<AgentPromptResponse> {
     const host = await this.ensureHost();
     return host.sendPrompt(req);
+  }
+
+  async resolveApproval(req: ResolveApprovalRequest): Promise<void> {
+    if (!this.hostPromise) return;
+    const host = await this.hostPromise;
+    host.resolveApproval(req.approvalId, req.approved);
   }
 
   async abort(): Promise<void> {

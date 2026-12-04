@@ -1,6 +1,14 @@
 export {
-  createToolGuardExtension,
+  classifyShellCommand,
+  createSafetyGuardExtension,
+  type FileMutationHookEvent,
+  type FileMutationResultHookEvent,
   isAllowedWorkspacePath,
+  type SafetyApprovalRequest,
+  type SafetyGuardOptions,
+} from "./inline-extensions/safety-guard.js";
+export {
+  createToolGuardExtension,
   type ToolGuardOptions,
 } from "./inline-extensions/tool-guard.js";
 export { createPiSmokeSession, type PiSmokeOptions } from "./pi-smoke.js";

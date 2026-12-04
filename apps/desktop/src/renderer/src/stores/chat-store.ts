@@ -4,6 +4,7 @@ import type {
   AgentStateSnapshot,
   AgentStreamEvent,
   AgentTextAttachment,
+  PendingApproval,
 } from "@picode/protocol";
 import { create } from "zustand";
 
@@ -43,6 +44,7 @@ interface ChatStoreState {
   agentState: AgentStateSnapshot | null;
   pendingSteering: string[];
   pendingFollowUp: string[];
+  pendingApprovals: PendingApproval[];
   panelVisible: boolean;
   panelWidth: number;
   errorMessage: string | null;
@@ -53,6 +55,7 @@ interface ChatStoreState {
   setPanelWidth: (width: number) => void;
   hydrateAgentState: () => Promise<void>;
   sendPrompt: (text: string, mode?: AgentPromptMode, options?: SendPromptOptions) => Promise<void>;
+  resolveApproval: (approvalId: string, approved: boolean) => Promise<void>;
   abortRun: () => Promise<void>;
   newSession: () => Promise<void>;
   handleAgentEvent: (event: AgentStreamEvent) => void;
@@ -103,6 +106,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   agentState: null,
   pendingSteering: [],
   pendingFollowUp: [],
+  pendingApprovals: [],
   panelVisible: true,
   panelWidth: 380,
   errorMessage: null,
@@ -186,6 +190,17 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
   },
 
+  resolveApproval: async (approvalId, approved) => {
+    try {
+      await window.picodeBridge.resolveAgentApproval({ approvalId, approved });
+      set((state) => ({
+        pendingApprovals: state.pendingApprovals.filter((item) => item.approvalId !== approvalId),
+      }));
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
   abortRun: async () => {
     try {
       await window.picodeBridge.abortAgent();
@@ -205,6 +220,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         agentState: snapshot,
         pendingSteering: [],
         pendingFollowUp: [],
+        pendingApprovals: [],
       });
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
@@ -343,6 +359,22 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
             pendingFollowUp: event.followUp,
           };
 
+        case "approval_requested":
+          return {
+            pendingApprovals: state.pendingApprovals.some(
+              (item) => item.approvalId === event.approval.approvalId,
+            )
+              ? state.pendingApprovals
+              : [...state.pendingApprovals, event.approval],
+          };
+
+        case "approval_resolved":
+          return {
+            pendingApprovals: state.pendingApprovals.filter(
+              (item) => item.approvalId !== event.approvalId,
+            ),
+          };
+
         case "error": {
           const updated = updateAssistantById(state.messages, state.activeAssistantId, (m) => ({
             ...m,
@@ -353,6 +385,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
             isStreaming: false,
             errorMessage: event.message,
             activeAssistantId: null,
+            pendingApprovals: [],
             messages: updated.messages,
           };
         }
@@ -360,7 +393,12 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         case "run_end": {
           const activeId = state.activeAssistantId;
           if (!activeId) {
-            return { isStreaming: false, pendingSteering: [], pendingFollowUp: [] };
+            return {
+              isStreaming: false,
+              pendingSteering: [],
+              pendingFollowUp: [],
+              pendingApprovals: [],
+            };
           }
           const messages = state.messages.map((m) =>
             m.id === activeId
@@ -380,6 +418,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
             activeAssistantId: null,
             pendingSteering: [],
             pendingFollowUp: [],
+            pendingApprovals: [],
             messages,
           };
         }

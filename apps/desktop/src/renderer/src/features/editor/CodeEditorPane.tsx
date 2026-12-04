@@ -3,9 +3,11 @@ import type * as Monaco from "monaco-editor";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
+import { useChangeSetStore } from "../../stores/changeset-store";
 import { useDiagnosticsStore } from "../../stores/diagnostics-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useWorkspaceStore } from "../../stores/workspace-store";
+import { DiffReviewPane } from "./DiffReviewPane";
 import { applyDiagnosticsMarkersToModels } from "./diagnostics-markers";
 import { EditorTabs } from "./EditorTabs";
 import { inferMonacoLanguage } from "./language-map";
@@ -37,9 +39,14 @@ export function CodeEditorPane() {
   const saveTab = useWorkspaceStore((s) => s.saveTab);
   const openWorkspaceDialog = useWorkspaceStore((s) => s.openWorkspaceDialog);
   const diagnosticsSnapshot = useDiagnosticsStore((s) => s.snapshot);
+  const activeDiffRelPath = useChangeSetStore((s) => s.activeDiffRelPath);
+  const changeSetFiles = useChangeSetStore((s) => s.snapshot.files);
   const [activeMarkerCount, setActiveMarkerCount] = useState(0);
 
   const activeTab = activeTabPath ? (tabsByPath[activeTabPath] ?? null) : null;
+  const activeDiffEntry = activeDiffRelPath
+    ? (changeSetFiles.find((file) => isSameNormalizedPath(file.relPath, activeDiffRelPath)) ?? null)
+    : null;
 
   useEffect(() => {
     const monaco = ensureMonacoSetup();
@@ -292,7 +299,7 @@ export function CodeEditorPane() {
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[var(--pc-bg-editor)]">
       <EditorTabs />
 
-      {activeTab && (
+      {activeTab && !activeDiffEntry && (
         <div className="flex h-6 items-center justify-between border-b border-[var(--pc-border)] bg-[var(--pc-bg-editor)] px-3 text-[11px] text-[var(--pc-text-muted)]">
           <div className="flex items-center gap-1.5 truncate font-mono">
             {activeTab.relPath.split("/").map((part, idx, arr) => (
@@ -336,14 +343,18 @@ export function CodeEditorPane() {
         </div>
       )}
 
-      <div className="relative flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {activeDiffEntry && <DiffReviewPane entry={activeDiffEntry} />}
+
         <div
           ref={containerRef}
           data-active-markers={activeMarkerCount}
-          className={`h-full w-full ${!activeTab || showNotice ? "hidden" : "block"}`}
+          className={`h-full w-full ${
+            activeDiffEntry || !activeTab || showNotice ? "hidden" : "block"
+          }`}
         />
 
-        {!activeTab && (
+        {!activeDiffEntry && !activeTab && (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
             <p className="text-sm font-medium text-[var(--pc-text-bright)]">
               {workspace
@@ -367,7 +378,7 @@ export function CodeEditorPane() {
           </div>
         )}
 
-        {showNotice && activeTab && (
+        {!activeDiffEntry && showNotice && activeTab && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--pc-text-muted)]">
             <p className="text-sm font-medium text-[var(--pc-text)]">{activeTab.relPath}</p>
             <p>

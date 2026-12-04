@@ -1,6 +1,13 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentPromptRequest, AgentPromptResponse, AgentStateSnapshot } from "./agent.js";
+import type {
+  ChangeSetFileActionRequest,
+  ChangeSetMutationResult,
+  ChangeSetSnapshot,
+  ResolveApprovalRequest,
+  RollbackCheckpointRequest,
+} from "./changeset.js";
 import type { AgentStreamEvent } from "./events.js";
 import type {
   DiagnosticsSnapshot,
@@ -76,7 +83,14 @@ export const IPC_CHANNELS = {
   AGENT_SEND_PROMPT: "picode:agent:sendPrompt",
   AGENT_ABORT: "picode:agent:abort",
   AGENT_NEW_SESSION: "picode:agent:newSession",
+  AGENT_RESOLVE_APPROVAL: "picode:agent:resolveApproval",
   AGENT_STREAM_EVENT: "picode:agent:streamEvent",
+  CHANGESET_GET_SNAPSHOT: "picode:changeset:getSnapshot",
+  CHANGESET_ACCEPT_FILE: "picode:changeset:acceptFile",
+  CHANGESET_REJECT_FILE: "picode:changeset:rejectFile",
+  CHANGESET_ACCEPT_ALL: "picode:changeset:acceptAll",
+  CHANGESET_ROLLBACK: "picode:changeset:rollback",
+  CHANGESET_UPDATED: "picode:changeset:updated",
   DIAGNOSTICS_GET_SNAPSHOT: "picode:diagnostics:getSnapshot",
   DIAGNOSTICS_RUN_CHECKS: "picode:diagnostics:runChecks",
   DIAGNOSTICS_UPDATED: "picode:diagnostics:updated",
@@ -151,7 +165,14 @@ export interface PicodeBridge {
   sendAgentPrompt: (req: AgentPromptRequest) => Promise<AgentPromptResponse>;
   abortAgent: () => Promise<void>;
   newAgentSession: () => Promise<AgentStateSnapshot>;
+  resolveAgentApproval: (req: ResolveApprovalRequest) => Promise<void>;
   onAgentEvent: (listener: (event: AgentStreamEvent) => void) => () => void;
+  getChangeSetSnapshot: () => Promise<ChangeSetSnapshot>;
+  acceptFileChange: (req: ChangeSetFileActionRequest) => Promise<ChangeSetMutationResult>;
+  rejectFileChange: (req: ChangeSetFileActionRequest) => Promise<ChangeSetMutationResult>;
+  acceptAllChanges: () => Promise<ChangeSetMutationResult>;
+  rollbackCheckpoint: (req?: RollbackCheckpointRequest) => Promise<ChangeSetMutationResult>;
+  onChangeSetUpdated: (listener: (snapshot: ChangeSetSnapshot) => void) => () => void;
   getDiagnosticsSnapshot: () => Promise<DiagnosticsSnapshot>;
   runDiagnosticsCheck: (req?: RunProjectCheckRequest) => Promise<DiagnosticsSnapshot>;
   onDiagnosticsUpdated: (listener: (snapshot: DiagnosticsSnapshot) => void) => () => void;

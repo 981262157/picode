@@ -18,6 +18,28 @@ export {
   type AllowedImageMimeType,
   AllowedImageMimeTypeSchema,
 } from "./agent.js";
+export {
+  type ChangeKind,
+  ChangeKindSchema,
+  type ChangeSetFileActionRequest,
+  ChangeSetFileActionRequestSchema,
+  type ChangeSetMutationResult,
+  ChangeSetMutationResultSchema,
+  type ChangeSetSnapshot,
+  ChangeSetSnapshotSchema,
+  type ChangeStatus,
+  ChangeStatusSchema,
+  type FileChangeEntry,
+  FileChangeEntrySchema,
+  type PendingApproval,
+  PendingApprovalSchema,
+  type ResolveApprovalRequest,
+  ResolveApprovalRequestSchema,
+  type RollbackCheckpointRequest,
+  RollbackCheckpointRequestSchema,
+  type SafetyRiskLevel,
+  SafetyRiskLevelSchema,
+} from "./changeset.js";
 export { type AgentStreamEvent, AgentStreamEventSchema } from "./events.js";
 export {
   IPC_CHANNELS,

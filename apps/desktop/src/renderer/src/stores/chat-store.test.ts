@@ -40,6 +40,7 @@ describe("useChatStore (Slice 1.5)", () => {
         pendingSteering: [],
         pendingFollowUp: [],
       })),
+      resolveAgentApproval: vi.fn(async () => {}),
     };
 
     vi.stubGlobal("window", { picodeBridge: mockBridge });
@@ -50,6 +51,7 @@ describe("useChatStore (Slice 1.5)", () => {
       agentState: null,
       pendingSteering: [],
       pendingFollowUp: [],
+      pendingApprovals: [],
       panelVisible: true,
       panelWidth: 380,
       errorMessage: null,
@@ -130,5 +132,31 @@ describe("useChatStore (Slice 1.5)", () => {
       images: [{ name: "shot.png", mimeType: "image/png", data: "AAAA" }],
       attachments: [{ name: "err.log", content: "boom" }],
     });
+  });
+
+  it("tracks pending command approvals and resolves them via picodeBridge", async () => {
+    const handle = useChatStore.getState().handleAgentEvent;
+    handle({
+      type: "approval_requested",
+      sessionId: "sess-1",
+      approval: {
+        approvalId: "appr-99",
+        sessionId: "sess-1",
+        toolCallId: "tc-99",
+        toolName: "bash",
+        riskLevel: "confirm",
+        reason: "Shell command requires confirmation",
+        command: "npm run build",
+        createdAt: 1700000000,
+      },
+    });
+    expect(useChatStore.getState().pendingApprovals).toHaveLength(1);
+
+    await useChatStore.getState().resolveApproval("appr-99", true);
+    expect(window.picodeBridge.resolveAgentApproval).toHaveBeenCalledWith({
+      approvalId: "appr-99",
+      approved: true,
+    });
+    expect(useChatStore.getState().pendingApprovals).toHaveLength(0);
   });
 });

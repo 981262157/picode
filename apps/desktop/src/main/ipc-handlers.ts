@@ -1,5 +1,6 @@
 import {
   AgentPromptRequestSchema,
+  ChangeSetFileActionRequestSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
   DeleteCustomProviderRequestSchema,
@@ -20,6 +21,8 @@ import {
   ReadFileRequestSchema,
   RenameEntryRequestSchema,
   ResizeTerminalRequestSchema,
+  ResolveApprovalRequestSchema,
+  RollbackCheckpointRequestSchema,
   RunProjectCheckRequestSchema,
   type RuntimeInfo,
   RuntimeInfoSchema,
@@ -31,6 +34,7 @@ import {
   WriteTerminalRequestSchema,
 } from "@picode/protocol";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import type { CheckpointStore } from "./checkpoint-store.js";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
 import type { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import type { WorkspaceFsService } from "./fs-service.js";
@@ -80,6 +84,7 @@ export function registerIpcHandlers(
   credentialsStorePromise: Promise<DesktopCredentialsStore>,
   runtimeBridge: DesktopRuntimeBridge,
   diagnosticsService: DesktopDiagnosticsService,
+  checkpointStore: CheckpointStore,
   options: { liveProbe?: boolean } = {},
 ): void {
   ipcMain.handle(IPC_CHANNELS.SYSTEM_PING, (_event, rawPayload: unknown) => {
@@ -118,6 +123,7 @@ export function registerIpcHandlers(
     }
 
     const workspace = await fsService.setWorkspaceRoot(result.filePaths[0]);
+    checkpointStore.setWorkspaceRoot(workspace.rootPath);
     diagnosticsService.setWorkspaceRoot(workspace.rootPath);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
@@ -132,6 +138,7 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_SET_ROOT, async (_event, rawPayload: unknown) => {
     const req = parseSchema(SetWorkspaceRootRequestSchema, rawPayload, "SetWorkspaceRootRequest");
     const workspace = await fsService.setWorkspaceRoot(req.rootPath);
+    checkpointStore.setWorkspaceRoot(workspace.rootPath);
     diagnosticsService.setWorkspaceRoot(workspace.rootPath);
     const credentialsStore = await credentialsStorePromise;
     await credentialsStore.setWorkspaceCwd(workspace.rootPath);
@@ -270,6 +277,54 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.AGENT_NEW_SESSION, () => {
     return runtimeBridge.newSession();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_RESOLVE_APPROVAL, (_event, rawPayload: unknown) => {
+    const req = parseSchema(ResolveApprovalRequestSchema, rawPayload, "ResolveApprovalRequest");
+    return runtimeBridge.resolveApproval(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHANGESET_GET_SNAPSHOT, () => {
+    return checkpointStore.getSnapshot();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHANGESET_ACCEPT_FILE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      ChangeSetFileActionRequestSchema,
+      rawPayload,
+      "ChangeSetFileActionRequest",
+    );
+    return checkpointStore.acceptFile(req.relPath, req.checkpointId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHANGESET_REJECT_FILE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      ChangeSetFileActionRequestSchema,
+      rawPayload,
+      "ChangeSetFileActionRequest",
+    );
+    const result = checkpointStore.rejectFile(req.relPath, req.checkpointId);
+    for (const mutatedPath of [...result.restoredPaths, ...result.deletedPaths]) {
+      diagnosticsService.notifyFilesystemMutation(mutatedPath);
+    }
+    return result;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHANGESET_ACCEPT_ALL, () => {
+    return checkpointStore.acceptAll();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CHANGESET_ROLLBACK, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      RollbackCheckpointRequestSchema,
+      rawPayload ?? {},
+      "RollbackCheckpointRequest",
+    );
+    const result = checkpointStore.rollbackCheckpoint(req.checkpointId);
+    for (const mutatedPath of [...result.restoredPaths, ...result.deletedPaths]) {
+      diagnosticsService.notifyFilesystemMutation(mutatedPath);
+    }
+    return result;
   });
 
   ipcMain.handle(IPC_CHANNELS.DIAGNOSTICS_GET_SNAPSHOT, () => {

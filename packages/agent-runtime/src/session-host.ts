@@ -16,7 +16,11 @@ import type {
   AgentStreamEvent,
   ThinkingLevel,
 } from "@picode/protocol";
-import { createToolGuardExtension } from "./inline-extensions/tool-guard.js";
+import {
+  createSafetyGuardExtension,
+  type FileMutationHookEvent,
+  type FileMutationResultHookEvent,
+} from "./inline-extensions/safety-guard.js";
 import type { SettingsCenterService } from "./settings-service.js";
 import { abortSessionRun, dispatchSessionInput } from "./steering-adapter.js";
 
@@ -28,6 +32,19 @@ export interface PiSessionHostOptions {
   agentDir: string;
   cwd?: string;
   onEvent?: (event: AgentStreamEvent) => void;
+  onBeforeFileMutation?: (
+    event: FileMutationHookEvent & { sessionId: string },
+  ) => void | Promise<void>;
+  onAfterFileMutation?: (
+    event: FileMutationResultHookEvent & { sessionId: string },
+  ) => void | Promise<void>;
+  onRunStarting?: (event: { sessionId: string; promptText: string }) => void | Promise<void>;
+}
+
+interface PendingApprovalEntry {
+  sessionId: string;
+  toolCallId: string;
+  resolve: (approved: boolean) => void;
 }
 
 function truncatePreview(text: string, maxChars = MAX_PREVIEW_CHARS): string {
@@ -82,6 +99,10 @@ export class PiSessionHost {
   private readonly agentDir: string;
   private cwd: string;
   private readonly onEvent?: (event: AgentStreamEvent) => void;
+  private readonly onBeforeFileMutation?: PiSessionHostOptions["onBeforeFileMutation"];
+  private readonly onAfterFileMutation?: PiSessionHostOptions["onAfterFileMutation"];
+  private readonly onRunStarting?: PiSessionHostOptions["onRunStarting"];
+  private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
 
   private runtime: AgentSessionRuntime | null = null;
   private unsubSession: (() => void) | null = null;
@@ -98,6 +119,9 @@ export class PiSessionHost {
     this.agentDir = options.agentDir;
     this.cwd = options.cwd ?? homedir();
     this.onEvent = options.onEvent;
+    this.onBeforeFileMutation = options.onBeforeFileMutation;
+    this.onAfterFileMutation = options.onAfterFileMutation;
+    this.onRunStarting = options.onRunStarting;
   }
 
   static async create(options: PiSessionHostOptions): Promise<PiSessionHost> {
@@ -196,8 +220,45 @@ export class PiSessionHost {
           noPromptTemplates: true,
           noThemes: true,
           extensionFactories: [
-            createToolGuardExtension({
+            createSafetyGuardExtension({
               workspaceRoot: cwd,
+              onApprovalRequired: async (req) => {
+                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
+                if (this.disposed) {
+                  return false;
+                }
+                this.flushPendingDeltas();
+                return new Promise<boolean>((resolve) => {
+                  this.pendingApprovals.set(req.approvalId, {
+                    sessionId,
+                    toolCallId: req.toolCallId,
+                    resolve,
+                  });
+                  this.emitEvent({
+                    type: "approval_requested",
+                    sessionId,
+                    approval: {
+                      approvalId: req.approvalId,
+                      sessionId,
+                      toolCallId: req.toolCallId,
+                      toolName: req.toolName,
+                      riskLevel: "confirm",
+                      reason: req.reason,
+                      ...(req.command !== undefined ? { command: req.command } : {}),
+                      ...(req.targetPath !== undefined ? { targetPath: req.targetPath } : {}),
+                      createdAt: Date.now(),
+                    },
+                  });
+                });
+              },
+              onBeforeFileMutation: async (ev) => {
+                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
+                await this.onBeforeFileMutation?.({ ...ev, sessionId });
+              },
+              onAfterFileMutation: async (ev) => {
+                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
+                await this.onAfterFileMutation?.({ ...ev, sessionId });
+              },
               onBlocked: (blocked) => {
                 const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
                 this.flushPendingDeltas();
@@ -322,7 +383,39 @@ export class PiSessionHost {
     }
   }
 
+  private rejectAllPendingApprovals(): void {
+    for (const [approvalId, pending] of Array.from(this.pendingApprovals.entries())) {
+      this.pendingApprovals.delete(approvalId);
+      pending.resolve(false);
+      this.emitEvent({
+        type: "approval_resolved",
+        sessionId: pending.sessionId,
+        approvalId,
+        toolCallId: pending.toolCallId,
+        approved: false,
+      });
+    }
+  }
+
+  resolveApproval(approvalId: string, approved: boolean): boolean {
+    const pending = this.pendingApprovals.get(approvalId);
+    if (!pending) {
+      return false;
+    }
+    this.pendingApprovals.delete(approvalId);
+    pending.resolve(approved);
+    this.emitEvent({
+      type: "approval_resolved",
+      sessionId: pending.sessionId,
+      approvalId,
+      toolCallId: pending.toolCallId,
+      approved,
+    });
+    return true;
+  }
+
   private async rebuildRuntime(targetCwd: string): Promise<void> {
+    this.rejectAllPendingApprovals();
     this.flushPendingDeltas();
     this.unsubSession?.();
     this.unsubSession = null;
@@ -404,6 +497,7 @@ export class PiSessionHost {
 
   async newSession(): Promise<AgentStateSnapshot> {
     const runtime = this.requireRuntime();
+    this.rejectAllPendingApprovals();
     this.flushPendingDeltas();
     if (runtime.session.isStreaming) {
       await abortSessionRun(runtime.session);
@@ -424,6 +518,13 @@ export class PiSessionHost {
       ) {
         await session.setModel(candidate);
       }
+    }
+
+    if (!session.isStreaming) {
+      await this.onRunStarting?.({
+        sessionId: session.sessionId,
+        promptText: req.text,
+      });
     }
 
     const { response, runPromise } = await dispatchSessionInput({
@@ -457,6 +558,7 @@ export class PiSessionHost {
 
   async abort(): Promise<void> {
     const runtime = this.requireRuntime();
+    this.rejectAllPendingApprovals();
     this.flushPendingDeltas();
     await abortSessionRun(runtime.session);
     if (this.activeRunPromise) {
@@ -466,6 +568,7 @@ export class PiSessionHost {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.rejectAllPendingApprovals();
     this.flushPendingDeltas();
     this.unsubSession?.();
     this.unsubSession = null;

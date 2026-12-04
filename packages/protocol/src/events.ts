@@ -1,4 +1,5 @@
 import { type Static, Type } from "typebox";
+import { PendingApprovalSchema } from "./changeset.js";
 
 export const AgentStreamEventSchema = Type.Union([
   Type.Object({
@@ -48,6 +49,18 @@ export const AgentStreamEventSchema = Type.Union([
     sessionId: Type.String(),
     steering: Type.Array(Type.String()),
     followUp: Type.Array(Type.String()),
+  }),
+  Type.Object({
+    type: Type.Literal("approval_requested"),
+    sessionId: Type.String(),
+    approval: PendingApprovalSchema,
+  }),
+  Type.Object({
+    type: Type.Literal("approval_resolved"),
+    sessionId: Type.String(),
+    approvalId: Type.String(),
+    toolCallId: Type.String(),
+    approved: Type.Boolean(),
   }),
   Type.Object({
     type: Type.Literal("error"),

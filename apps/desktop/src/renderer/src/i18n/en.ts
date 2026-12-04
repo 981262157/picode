@@ -197,6 +197,26 @@ export const enMessages = {
     fileTooLarge: (name: string) => `File "${name}" exceeds size limit.`,
     unsupportedFileType: (name: string) =>
       `File "${name}" is not a supported image or UTF-8 text file.`,
+    approvalTitle: "Command Approval Required",
+    approvalAllow: "Allow",
+    approvalReject: "Reject",
+  },
+  changeset: {
+    title: "Pending Changes",
+    filesChanged: (count: number) => `${count} ${count === 1 ? "file" : "files"} changed`,
+    pendingBadge: "Pending",
+    acceptedBadge: "Accepted",
+    rejectedBadge: "Rolled back",
+    createdKind: "Added",
+    modifiedKind: "Modified",
+    deletedKind: "Deleted",
+    reviewDiff: "Diff",
+    acceptFile: "Accept",
+    rejectFile: "Reject",
+    acceptAll: "Accept All",
+    rollbackAll: "Rollback",
+    diffReviewTitle: "Diff Review",
+    backToEditor: "Back to Editor",
   },
 } as const;
 

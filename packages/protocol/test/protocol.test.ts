@@ -3,6 +3,8 @@ import {
   AgentPromptRequestSchema,
   AgentStateSnapshotSchema,
   AgentStreamEventSchema,
+  ChangeSetMutationResultSchema,
+  ChangeSetSnapshotSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
   DiagnosticItemSchema,
@@ -16,12 +18,14 @@ import {
   LspDidOpenRequestSchema,
   LspHoverResultSchema,
   normalizePathSlashes,
+  PendingApprovalSchema,
   PingRequestSchema,
   parseSchema,
   pathToFileUri,
   ReadFileResponseSchema,
   RenameEntryRequestSchema,
   ResizeTerminalRequestSchema,
+  ResolveApprovalRequestSchema,
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
   SettingsStateSchema,
@@ -327,6 +331,67 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
             insertTextFormat: "plain",
           },
         ],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates safety approval, ChangeSet snapshot, and rollback schemas", () => {
+    const approval = {
+      approvalId: "appr-1",
+      sessionId: "sess-1",
+      toolCallId: "tc-1",
+      toolName: "powershell",
+      riskLevel: "confirm" as const,
+      reason: "Shell command requires user confirmation",
+      command: "npm run build",
+      createdAt: 1700000000,
+    };
+    expect(validateSchema(PendingApprovalSchema, approval).ok).toBe(true);
+    expect(
+      validateSchema(AgentStreamEventSchema, {
+        type: "approval_requested",
+        sessionId: "sess-1",
+        approval,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(ResolveApprovalRequestSchema, {
+        approvalId: "appr-1",
+        approved: true,
+      }).ok,
+    ).toBe(true);
+
+    const snapshot = {
+      checkpointId: "cp-1",
+      workspaceRoot: "D:/vscode/picode",
+      label: "Edit two files",
+      createdAt: 1700000100,
+      pendingCount: 2,
+      files: [
+        {
+          relPath: "src/a.ts",
+          changeKind: "modified" as const,
+          status: "pending" as const,
+          beforeContent: "export const a = 1;\n",
+          afterContent: "export const a = 2;\n",
+          updatedAt: 1700000110,
+        },
+        {
+          relPath: "src/b.ts",
+          changeKind: "created" as const,
+          status: "pending" as const,
+          beforeContent: null,
+          afterContent: "export const b = true;\n",
+          updatedAt: 1700000120,
+        },
+      ],
+    };
+    expect(validateSchema(ChangeSetSnapshotSchema, snapshot).ok).toBe(true);
+    expect(
+      validateSchema(ChangeSetMutationResultSchema, {
+        snapshot,
+        restoredPaths: ["src/a.ts"],
+        deletedPaths: ["src/b.ts"],
       }).ok,
     ).toBe(true);
   });

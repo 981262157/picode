@@ -1,14 +1,18 @@
 import {
   AlertTriangle,
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
+  FileDiff,
   FileText,
   ListPlus,
   Paperclip,
   Plus,
+  RotateCcw,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   X,
@@ -23,6 +27,7 @@ import {
   useState,
 } from "react";
 import { useI18n } from "../../i18n";
+import { useChangeSetStore } from "../../stores/changeset-store";
 import { type ChatMessage, useChatStore } from "../../stores/chat-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import {
@@ -111,14 +116,25 @@ export function AiChatPanel() {
   const agentState = useChatStore((s) => s.agentState);
   const pendingSteering = useChatStore((s) => s.pendingSteering);
   const pendingFollowUp = useChatStore((s) => s.pendingFollowUp);
+  const pendingApprovals = useChatStore((s) => s.pendingApprovals);
   const panelWidth = useChatStore((s) => s.panelWidth);
   const errorMessage = useChatStore((s) => s.errorMessage);
   const clearError = useChatStore((s) => s.clearError);
   const togglePanel = useChatStore((s) => s.togglePanel);
   const setPanelWidth = useChatStore((s) => s.setPanelWidth);
   const sendPrompt = useChatStore((s) => s.sendPrompt);
+  const resolveApproval = useChatStore((s) => s.resolveApproval);
   const abortRun = useChatStore((s) => s.abortRun);
   const newSession = useChatStore((s) => s.newSession);
+
+  const changeSet = useChangeSetStore((s) => s.snapshot);
+  const changeSetBusy = useChangeSetStore((s) => s.busy);
+  const activeDiffRelPath = useChangeSetStore((s) => s.activeDiffRelPath);
+  const openDiffReview = useChangeSetStore((s) => s.openDiffReview);
+  const acceptFileChange = useChangeSetStore((s) => s.acceptFile);
+  const rejectFileChange = useChangeSetStore((s) => s.rejectFile);
+  const acceptAllChanges = useChangeSetStore((s) => s.acceptAll);
+  const rollbackAllChanges = useChangeSetStore((s) => s.rollbackAll);
 
   const settings = useSettingsStore((s) => s.settings);
   const openSettings = useSettingsStore((s) => s.openSettings);
@@ -453,6 +469,167 @@ export function AiChatPanel() {
                 {t.chat.queuedFollowUpLabel} {item}
               </div>
             ))}
+          </div>
+        )}
+
+        {pendingApprovals.length > 0 && (
+          <div className="space-y-2 border-t border-[var(--pc-warn-border)] bg-[var(--pc-warn-bg)] px-3 py-2">
+            {pendingApprovals.map((approval) => (
+              <div
+                key={approval.approvalId}
+                data-testid="approval-card"
+                data-approvalid={approval.approvalId}
+                data-toolcallid={approval.toolCallId}
+                className="space-y-1.5 rounded-[4px] border border-[var(--pc-warn-border)] bg-[var(--pc-bg-editor)] p-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-medium text-[var(--pc-warn-text)]">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t.chat.approvalTitle}</span>
+                  </div>
+                  <span className="rounded bg-[var(--pc-bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--pc-text-muted)]">
+                    {approval.toolName}
+                  </span>
+                </div>
+                {approval.command ? (
+                  <pre className="max-h-20 overflow-auto rounded bg-[var(--pc-bg-sidebar)] px-2 py-1 font-mono text-[11px] text-[var(--pc-text-bright)]">
+                    {approval.command}
+                  </pre>
+                ) : (
+                  <p className="text-[11px] text-[var(--pc-text-muted)]">{approval.reason}</p>
+                )}
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="approval-reject-btn"
+                    onClick={() => void resolveApproval(approval.approvalId, false)}
+                    className="rounded-[3px] border border-[var(--pc-border-strong)] px-2.5 py-1 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)]"
+                  >
+                    {t.chat.approvalReject}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="approval-allow-btn"
+                    onClick={() => void resolveApproval(approval.approvalId, true)}
+                    className="rounded-[3px] bg-[var(--pc-accent)] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[var(--pc-accent-hover)]"
+                  >
+                    {t.chat.approvalAllow}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {changeSet.files.length > 0 && (
+          <div
+            data-testid="changeset-panel"
+            data-checkpointid={changeSet.checkpointId ?? ""}
+            className="border-t border-[var(--pc-border)] bg-[var(--pc-bg-surface)] px-2.5 py-2 text-xs"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <FileDiff className="h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
+                <span className="truncate text-[11px] font-medium text-[var(--pc-text-bright)]">
+                  {t.changeset.filesChanged(changeSet.files.length)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {changeSet.pendingCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="changeset-accept-all-btn"
+                    disabled={changeSetBusy}
+                    onClick={() => void acceptAllChanges()}
+                    className="rounded-[3px] border border-[var(--pc-border-strong)] px-2 py-0.5 text-[10px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] disabled:opacity-40"
+                  >
+                    {t.changeset.acceptAll}
+                  </button>
+                )}
+                {changeSet.files.some((f) => f.status !== "rejected") && (
+                  <button
+                    type="button"
+                    data-testid="changeset-rollback-btn"
+                    disabled={changeSetBusy}
+                    onClick={() => void rollbackAllChanges()}
+                    className="flex items-center gap-1 rounded-[3px] bg-[var(--pc-danger-btn)] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[var(--pc-danger-btn-hover)] disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    <span>{t.changeset.rollbackAll}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="max-h-32 space-y-1 overflow-y-auto">
+              {changeSet.files.map((file) => {
+                const isViewing = activeDiffRelPath === file.relPath;
+                const statusLabel =
+                  file.status === "accepted"
+                    ? t.changeset.acceptedBadge
+                    : file.status === "rejected"
+                      ? t.changeset.rejectedBadge
+                      : t.changeset.pendingBadge;
+                return (
+                  <div
+                    key={file.relPath}
+                    data-testid="changeset-file-item"
+                    data-relpath={file.relPath}
+                    data-status={file.status}
+                    className={`flex items-center justify-between gap-1.5 rounded-[3px] px-1.5 py-1 ${
+                      isViewing ? "bg-[var(--pc-bg-active)]" : "hover:bg-[var(--pc-bg-hover)]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      data-testid="changeset-open-diff-btn"
+                      onClick={() => openDiffReview(file.relPath)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      title={file.relPath}
+                    >
+                      <span
+                        className={`shrink-0 rounded px-1 py-0 text-[9px] font-semibold uppercase ${
+                          file.changeKind === "created"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-sky-500/15 text-sky-400"
+                        }`}
+                      >
+                        {file.changeKind === "created" ? "A" : "M"}
+                      </span>
+                      <span className="truncate font-mono text-[11px] text-[var(--pc-text)]">
+                        {file.relPath}
+                      </span>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="text-[10px] text-[var(--pc-text-muted)]">{statusLabel}</span>
+                      {file.status === "pending" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={changeSetBusy}
+                            title={t.changeset.acceptFile}
+                            onClick={() => void acceptFileChange(file.relPath)}
+                            className="rounded p-0.5 text-[var(--pc-success)] hover:bg-[var(--pc-bg-active)]"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={changeSetBusy}
+                            title={t.changeset.rejectFile}
+                            onClick={() => void rejectFileChange(file.relPath)}
+                            className="rounded p-0.5 text-[var(--pc-danger-text)] hover:bg-[var(--pc-bg-active)]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

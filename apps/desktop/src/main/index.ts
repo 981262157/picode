@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { IPC_CHANNELS, type UiTheme } from "@picode/protocol";
 import { app, BrowserWindow, Menu } from "electron";
+import { CheckpointStore } from "./checkpoint-store.js";
 import { DesktopCredentialsStore, getTitleBarOverlayTheme } from "./credentials-store.js";
 import { DesktopDiagnosticsService } from "./diagnostics-service.js";
 import { WorkspaceFsService } from "./fs-service.js";
@@ -138,7 +139,74 @@ async function runSmokeVerification(
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
-        if (body.includes("call_smoke_read")) {
+        if (body.includes("call_s24_write_1")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s24-final",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Slice 2.4 changes applied!" },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Slice 2.4 safety and diff")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s24-tools",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: "call_s24_write_1",
+                        type: "function",
+                        function: {
+                          name: "write",
+                          arguments: JSON.stringify({
+                            path: "existing-s24.ts",
+                            content: "export const val = 2;\n",
+                          }),
+                        },
+                      },
+                      {
+                        index: 1,
+                        id: "call_s24_write_2",
+                        type: "function",
+                        function: {
+                          name: "write",
+                          arguments: JSON.stringify({
+                            path: "created-s24.ts",
+                            content: "export const created = true;\n",
+                          }),
+                        },
+                      },
+                      {
+                        index: 2,
+                        id: "call_s24_cmd",
+                        type: "function",
+                        function: {
+                          name: "bash",
+                          arguments: JSON.stringify({
+                            command: 'node -e "console.log(424242)"',
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("call_smoke_read")) {
           res.write(
             `data: ${JSON.stringify({
               id: "chatcmpl-final",
@@ -809,6 +877,89 @@ async function runSmokeVerification(
       ...lspLiveFixOk,
     };
 
+    const safetyAndDiffSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 15000;
+        const inputEl = document.querySelector('[data-testid="chat-input"]');
+        if (inputEl instanceof HTMLTextAreaElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+          setter?.call(inputEl, "Slice 2.4 safety and diff");
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await new Promise((r) => setTimeout(r, 50));
+        document.querySelector('[data-testid="chat-send-btn"]')?.click();
+
+        while (!document.querySelector('[data-testid="approval-card"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const sawApprovalCard = Boolean(document.querySelector('[data-testid="approval-card"]'));
+        const approvalText =
+          document.querySelector('[data-testid="approval-card"]')?.textContent ?? "";
+        const approvalShowsCommand = approvalText.includes("424242");
+
+        document.querySelector('[data-testid="approval-allow-btn"]')?.click();
+
+        while (
+          (!document.querySelector('[data-testid="tool-call-card"][data-toolname="bash"][data-status="done"]') ||
+            !(document.querySelector('[data-testid="chat-assistant-msg"]')?.textContent ?? "").includes("Slice 2.4 changes applied!") ||
+            document.querySelectorAll('[data-testid="changeset-file-item"]').length < 2) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        const cmdDone = Boolean(
+          document.querySelector('[data-testid="tool-call-card"][data-toolname="bash"][data-status="done"]'),
+        );
+        const sawChangeSetPanel =
+          Boolean(document.querySelector('[data-testid="changeset-file-item"][data-relpath="existing-s24.ts"]')) &&
+          Boolean(document.querySelector('[data-testid="changeset-file-item"][data-relpath="created-s24.ts"]'));
+
+        const modifiedBeforeRollback = (
+          await window.picodeBridge.readFile({ relPath: "existing-s24.ts" })
+        ).content;
+
+        document
+          .querySelector('[data-testid="changeset-file-item"][data-relpath="existing-s24.ts"] [data-testid="changeset-open-diff-btn"]')
+          ?.click();
+        while (
+          (!document.querySelector('[data-testid="diff-review-pane"]') ||
+            !document.querySelector('[data-testid="monaco-diff-editor"] .monaco-diff-editor')) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const openedDiffEditor = Boolean(
+          document.querySelector('[data-testid="monaco-diff-editor"] .monaco-diff-editor'),
+        );
+
+        document.querySelector('[data-testid="diff-rollback-btn"]')?.click();
+        while (
+          (document.querySelector('[data-testid="diff-review-pane"]') ||
+            document.querySelector('[data-testid="changeset-file-item"][data-relpath="existing-s24.ts"]')?.getAttribute("data-status") !== "rejected" ||
+            document.querySelector('[data-testid="changeset-file-item"][data-relpath="created-s24.ts"]')?.getAttribute("data-status") !== "rejected") &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const rolledBackStatuses =
+          document.querySelector('[data-testid="changeset-file-item"][data-relpath="existing-s24.ts"]')?.getAttribute("data-status") === "rejected" &&
+          document.querySelector('[data-testid="changeset-file-item"][data-relpath="created-s24.ts"]')?.getAttribute("data-status") === "rejected";
+
+        return {
+          sawApprovalCard,
+          approvalShowsCommand,
+          cmdDone,
+          sawChangeSetPanel,
+          modifiedBeforeRollback,
+          openedDiffEditor,
+          rolledBackStatuses,
+        };
+      })()
+    `);
+    const existingAfterRollback = readFileSync(join(smokeWorkspace, "existing-s24.ts"), "utf8");
+    const createdRemovedAfterRollback = !existsSync(join(smokeWorkspace, "created-s24.ts"));
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -823,6 +974,11 @@ async function runSmokeVerification(
         },
         diagnosticsSmoke,
         lspSmoke,
+        safetyAndDiffSmoke: {
+          ...safetyAndDiffSmoke,
+          existingAfterRollback,
+          createdRemovedAfterRollback,
+        },
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -878,6 +1034,15 @@ async function runSmokeVerification(
       lspSmoke.fixedBadge === "0" &&
       lspSmoke.fixedMarkers === "0" &&
       lspSmoke.fixedSquigglyCleared &&
+      safetyAndDiffSmoke.sawApprovalCard &&
+      safetyAndDiffSmoke.approvalShowsCommand &&
+      safetyAndDiffSmoke.cmdDone &&
+      safetyAndDiffSmoke.sawChangeSetPanel &&
+      safetyAndDiffSmoke.modifiedBeforeRollback === "export const val = 2;\n" &&
+      safetyAndDiffSmoke.openedDiffEditor &&
+      safetyAndDiffSmoke.rolledBackStatuses &&
+      existingAfterRollback === "export const val = 1;\n" &&
+      createdRemovedAfterRollback &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -950,6 +1115,7 @@ app.whenReady().then(async () => {
       'export function greetSmoke(name: string): string {\n  return "hi:" + name;\n}\n',
       "utf8",
     );
+    writeFileSync(join(smokeWorkspace, "existing-s24.ts"), "export const val = 1;\n", "utf8");
     writeFileSync(join(smokeWorkspace, "notes.md"), "# Smoke Notes\n", "utf8");
     await fsService.setWorkspaceRoot(smokeWorkspace);
     await fsService.waitForWatcherReady();
@@ -982,8 +1148,21 @@ app.whenReady().then(async () => {
     },
   });
 
+  const checkpointStore = new CheckpointStore({
+    workspaceRoot: smokeWorkspace ?? null,
+    onChangeSetUpdated: (snapshot) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.CHANGESET_UPDATED, snapshot);
+        }
+      }
+    },
+  });
+
   activeRuntimeBridge = new DesktopRuntimeBridge({
     credentialsStorePromise,
+    checkpointStore,
+    diagnosticsService: activeDiagnosticsService,
     initialCwd: smokeWorkspace,
     onEvent: (event) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -1000,6 +1179,7 @@ app.whenReady().then(async () => {
     credentialsStorePromise,
     activeRuntimeBridge,
     activeDiagnosticsService,
+    checkpointStore,
     {
       liveProbe: isSmokeMode,
     },

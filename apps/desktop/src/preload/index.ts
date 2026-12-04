@@ -3,6 +3,9 @@ import {
   type AgentPromptResponse,
   type AgentStateSnapshot,
   type AgentStreamEvent,
+  type ChangeSetFileActionRequest,
+  type ChangeSetMutationResult,
+  type ChangeSetSnapshot,
   type CreateEntryRequest,
   type CreateTerminalRequest,
   type DeleteCustomProviderRequest,
@@ -30,6 +33,8 @@ import {
   type ReadFileResponse,
   type RenameEntryRequest,
   type ResizeTerminalRequest,
+  type ResolveApprovalRequest,
+  type RollbackCheckpointRequest,
   type RunProjectCheckRequest,
   type RuntimeInfo,
   type SaveProviderConfigRequest,
@@ -134,8 +139,22 @@ const bridge: PicodeBridge = {
   abortAgent: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.AGENT_ABORT),
   newAgentSession: (): Promise<AgentStateSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.AGENT_NEW_SESSION),
+  resolveAgentApproval: (req: ResolveApprovalRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AGENT_RESOLVE_APPROVAL, req),
   onAgentEvent: (listener: (event: AgentStreamEvent) => void): (() => void) =>
     subscribeEvent(IPC_CHANNELS.AGENT_STREAM_EVENT, listener),
+  getChangeSetSnapshot: (): Promise<ChangeSetSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHANGESET_GET_SNAPSHOT),
+  acceptFileChange: (req: ChangeSetFileActionRequest): Promise<ChangeSetMutationResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHANGESET_ACCEPT_FILE, req),
+  rejectFileChange: (req: ChangeSetFileActionRequest): Promise<ChangeSetMutationResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHANGESET_REJECT_FILE, req),
+  acceptAllChanges: (): Promise<ChangeSetMutationResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHANGESET_ACCEPT_ALL),
+  rollbackCheckpoint: (req?: RollbackCheckpointRequest): Promise<ChangeSetMutationResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHANGESET_ROLLBACK, req ?? {}),
+  onChangeSetUpdated: (listener: (snapshot: ChangeSetSnapshot) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.CHANGESET_UPDATED, listener),
   getDiagnosticsSnapshot: (): Promise<DiagnosticsSnapshot> =>
     ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_SNAPSHOT),
   runDiagnosticsCheck: (req?: RunProjectCheckRequest): Promise<DiagnosticsSnapshot> =>
