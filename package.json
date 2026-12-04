@@ -20,6 +20,7 @@
     "test": "vitest run --passWithNoTests",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "eval": "npx tsx evals/run-eval.ts",
     "clean": "node scripts/workspace-run.mjs clean"
   },
   "devDependencies": {
