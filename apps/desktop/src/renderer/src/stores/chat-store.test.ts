@@ -17,7 +17,6 @@ describe("useChatStore (Slice 1.5)", () => {
         },
         thinkingLevel: "medium" as const,
         permissionMode: "ask" as const,
-        conversationMode: "agent" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
@@ -40,7 +39,6 @@ describe("useChatStore (Slice 1.5)", () => {
         },
         thinkingLevel: "medium" as const,
         permissionMode: "ask" as const,
-        conversationMode: "agent" as const,
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
@@ -67,8 +65,7 @@ describe("useChatStore (Slice 1.5)", () => {
               },
         thinkingLevel: req.thinkingLevel ?? ("medium" as const),
         permissionMode: req.permissionMode ?? ("ask" as const),
-        conversationMode: req.conversationMode ?? ("agent" as const),
-        activeTools: req.conversationMode === "ask" ? ["read"] : ["read", "bash", "edit", "write"],
+        activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
         contextUsage: null,
@@ -193,10 +190,9 @@ describe("useChatStore (Slice 1.5)", () => {
 
     await useChatStore.getState().updateAgentConfig({
       permissionMode: "auto",
-      conversationMode: "ask",
+      thinkingLevel: "high",
     });
     expect(useChatStore.getState().agentState?.permissionMode).toBe("auto");
-    expect(useChatStore.getState().agentState?.conversationMode).toBe("ask");
-    expect(useChatStore.getState().agentState?.activeTools).toEqual(["read"]);
+    expect(useChatStore.getState().agentState?.thinkingLevel).toBe("high");
   });
 });

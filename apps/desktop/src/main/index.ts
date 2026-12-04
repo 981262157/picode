@@ -1136,21 +1136,7 @@ async function runSmokeVerification(
         document.querySelector('[data-testid="chat-permission-btn"]')?.click();
         document.querySelector('[data-testid="permission-option"][data-mode="ask"]')?.click();
 
-        // 2) Conversation mode popover switch (agent -> ask -> agent)
-        document.querySelector('[data-testid="chat-mode-btn"]')?.click();
-        while (!document.querySelector('[data-testid="chat-mode-popover"]') && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const sawModePopover = Boolean(document.querySelector('[data-testid="chat-mode-popover"]'));
-        document.querySelector('[data-testid="mode-option-ask"]')?.click();
-        while (document.querySelector('[data-testid="chat-mode-btn"]')?.getAttribute("data-mode") !== "ask" && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 40));
-        }
-        const switchedToAskMode = document.querySelector('[data-testid="chat-mode-btn"]')?.getAttribute("data-mode") === "ask";
-        document.querySelector('[data-testid="chat-mode-btn"]')?.click();
-        document.querySelector('[data-testid="mode-option-agent"]')?.click();
-
-        // 3) Antigravity-style Model Picker popover
+        // 2) Antigravity-style Model Picker popover
         document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
         while (!document.querySelector('[data-testid="chat-model-popover"]') && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 40));
@@ -1169,8 +1155,6 @@ async function runSmokeVerification(
         return {
           sawPermPopover,
           switchedToAuto,
-          sawModePopover,
-          switchedToAskMode,
           sawModelPopover,
           hasConfiguredModels,
           pickedModelId,
@@ -1280,8 +1264,6 @@ async function runSmokeVerification(
       runnerSmoke.pkgScriptExitZero &&
       composerSmoke.sawPermPopover &&
       composerSmoke.switchedToAuto &&
-      composerSmoke.sawModePopover &&
-      composerSmoke.switchedToAskMode &&
       composerSmoke.sawModelPopover &&
       composerSmoke.hasConfiguredModels &&
       composerSmoke.modelPopoverClosedAfterPick &&

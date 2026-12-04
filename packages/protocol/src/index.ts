@@ -3,8 +3,6 @@ export {
   AgentActiveModelSchema,
   type AgentContextUsage,
   AgentContextUsageSchema,
-  type AgentConversationMode,
-  AgentConversationModeSchema,
   type AgentImageAttachment,
   AgentImageAttachmentSchema,
   type AgentPermissionMode,

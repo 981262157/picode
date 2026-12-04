@@ -10,7 +10,6 @@ import {
   type ToolCallEventResult,
 } from "@earendil-works/pi-coding-agent";
 import {
-  type AgentConversationMode,
   type AgentPermissionMode,
   normalizePathSlashes,
   type SafetyRiskLevel,
@@ -40,8 +39,6 @@ export interface SafetyGuardOptions {
   workspaceRoot: string;
   /** Dynamic permission policy getter (`ask` | `auto` | `readOnly`). Defaults to `ask`. */
   getPermissionMode?: () => AgentPermissionMode;
-  /** Dynamic conversation mode getter (`agent` | `ask`). Defaults to `agent`. */
-  getConversationMode?: () => AgentConversationMode;
   /** Interactive confirmation hook for Level 1 commands. Returns true to allow, false to deny. */
   onApprovalRequired?: (request: SafetyApprovalRequest) => Promise<boolean>;
   /** Notification callback emitted whenever a tool call is blocked or denied. */
@@ -217,16 +214,12 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
     factory: (pi: ExtensionAPI) => {
       pi.on("tool_call", async (event): Promise<ToolCallEventResult | undefined> => {
         const permissionMode = options.getPermissionMode?.() ?? "ask";
-        const conversationMode = options.getConversationMode?.() ?? "agent";
-        const readOnlyLocked = permissionMode === "readOnly" || conversationMode === "ask";
+        const readOnlyLocked = permissionMode === "readOnly";
 
         const mutationPath = getMutationPath(event);
         if (mutationPath !== undefined) {
           if (readOnlyLocked) {
-            const reason =
-              conversationMode === "ask"
-                ? `Blocked ${event.toolName} in Ask (read-only) mode`
-                : `Blocked ${event.toolName} under Read-Only permission policy`;
+            const reason = `Blocked ${event.toolName} under Read-Only permission policy`;
             options.onBlocked?.({
               toolCallId: event.toolCallId,
               toolName: event.toolName,
@@ -268,10 +261,7 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
           }
 
           if (readOnlyLocked) {
-            const reason =
-              conversationMode === "ask"
-                ? `Blocked shell command in Ask (read-only) mode: ${command}`
-                : `Blocked shell command under Read-Only permission policy: ${command}`;
+            const reason = `Blocked shell command under Read-Only permission policy: ${command}`;
             options.onBlocked?.({
               toolCallId: event.toolCallId,
               toolName: event.toolName,

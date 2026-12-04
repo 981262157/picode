@@ -259,7 +259,7 @@ describe("Slice 2.4 safety-guard & PiSessionHost approval/mutation hooks", () =>
     }
   }, 15_000);
 
-  it("enforces live permissionMode (auto / readOnly) and conversationMode (ask) without rebuilding", async () => {
+  it("enforces live permissionMode (auto / readOnly) without rebuilding", async () => {
     const agentDir = makeTempDir("picode-safety-modes-");
     const ws = makeTempDir("picode-safety-modes-ws-");
     writeFileSync(join(ws, "note.txt"), "INIT_NOTE", "utf8");
@@ -424,13 +424,9 @@ describe("Slice 2.4 safety-guard & PiSessionHost approval/mutation hooks", () =>
       );
       expect(readFileSync(join(ws, "note.txt"), "utf8")).toBe("INIT_NOTE");
 
-      const askState = await host.updateConfig({ conversationMode: "ask", permissionMode: "ask" });
-      expect(askState.conversationMode).toBe("ask");
-      expect(askState.activeTools).toEqual(["read"]);
-
-      const agentRestored = await host.updateConfig({ conversationMode: "agent" });
-      expect(agentRestored.conversationMode).toBe("agent");
-      expect(agentRestored.activeTools.length).toBeGreaterThan(1);
+      const askRestored = await host.updateConfig({ permissionMode: "ask" });
+      expect(askRestored.permissionMode).toBe("ask");
+      expect(askRestored.activeTools.length).toBeGreaterThan(1);
     } finally {
       await host.dispose();
       await server.close();

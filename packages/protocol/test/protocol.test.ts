@@ -122,7 +122,6 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         },
         thinkingLevel: "medium",
         permissionMode: "ask",
-        conversationMode: "agent",
         activeTools: ["read", "bash", "edit", "write"],
         pendingSteering: [],
         pendingFollowUp: [],
@@ -135,7 +134,6 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         modelId: "claude-sonnet-4",
         thinkingLevel: "high",
         permissionMode: "auto",
-        conversationMode: "ask",
       }).ok,
     ).toBe(true);
   });

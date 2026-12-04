@@ -1,5 +1,4 @@
 import type {
-  AgentConversationMode,
   AgentPermissionMode,
   AgentStateSnapshot,
   SettingsState,
@@ -8,26 +7,23 @@ import type {
 } from "@picode/protocol";
 import {
   ArrowUp,
-  Bot,
   Check,
   ChevronDown,
   CornerDownRight,
   ListPlus,
-  MessageSquare,
   Plus,
   Shield,
   ShieldCheck,
   ShieldOff,
   Sparkles,
   Square,
-  Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import type { SettingsTab } from "../../stores/settings-store";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 
-type OpenToolbarMenu = "permission" | "mode" | "model" | null;
+type OpenToolbarMenu = "permission" | "model" | null;
 
 interface ComposerToolbarProps {
   agentState: AgentStateSnapshot | null;
@@ -77,7 +73,6 @@ export function ComposerToolbar({
   }, [openMenu]);
 
   const permissionMode: AgentPermissionMode = agentState?.permissionMode ?? "ask";
-  const conversationMode: AgentConversationMode = agentState?.conversationMode ?? "agent";
   const activeProviderId = agentState?.activeModel?.provider ?? settings?.defaultProvider ?? null;
   const activeModelId = agentState?.activeModel?.id ?? settings?.defaultModel ?? null;
   const thinkingLevel: ThinkingLevel =
@@ -161,24 +156,6 @@ export function ComposerToolbar({
             }`}
           />
           <span className="truncate">{permissionLabel}</span>
-          <ChevronDown className="h-2.5 w-2.5 shrink-0 opacity-70" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="chat-mode-btn"
-          data-mode={conversationMode}
-          aria-expanded={openMenu === "mode"}
-          title={t.chat.modeMenuTitle}
-          onClick={() => setOpenMenu((prev) => (prev === "mode" ? null : "mode"))}
-          className="flex h-6 shrink-0 items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
-        >
-          {conversationMode === "ask" ? (
-            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />
-          ) : (
-            <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
-          )}
-          <span>{conversationMode === "ask" ? t.chat.modeAskLabel : t.chat.modeAgentLabel}</span>
           <ChevronDown className="h-2.5 w-2.5 shrink-0 opacity-70" />
         </button>
 
@@ -289,92 +266,6 @@ export function ComposerToolbar({
               </button>
             );
           })}
-        </div>
-      )}
-
-      {openMenu === "mode" && (
-        <div
-          data-testid="chat-mode-popover"
-          className="absolute bottom-full left-4 z-40 mb-2 w-64 max-w-full overflow-hidden rounded-[8px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-sidebar)] py-1 shadow-2xl"
-        >
-          <div className="border-b border-[var(--pc-border)] px-3 py-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--pc-text-muted)]">
-            {t.chat.modeMenuTitle}
-          </div>
-
-          <button
-            type="button"
-            data-testid="mode-option-agent"
-            onClick={() => {
-              setOpenMenu(null);
-              void onUpdateConfig({ conversationMode: "agent" });
-            }}
-            className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left transition-colors ${
-              conversationMode === "agent"
-                ? "bg-[var(--pc-bg-selection)]"
-                : "hover:bg-[var(--pc-bg-hover)]"
-            }`}
-          >
-            <span className="flex min-w-0 items-start gap-2">
-              <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
-              <span>
-                <span className="block text-xs font-medium text-[var(--pc-text-bright)]">
-                  {t.chat.modeAgentLabel}
-                </span>
-                <span className="mt-0.5 block text-[10px] leading-snug text-[var(--pc-text-muted)]">
-                  {t.chat.modeAgentDesc}
-                </span>
-              </span>
-            </span>
-            {conversationMode === "agent" && (
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="mode-option-ask"
-            onClick={() => {
-              setOpenMenu(null);
-              void onUpdateConfig({ conversationMode: "ask" });
-            }}
-            className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left transition-colors ${
-              conversationMode === "ask"
-                ? "bg-[var(--pc-bg-selection)]"
-                : "hover:bg-[var(--pc-bg-hover)]"
-            }`}
-          >
-            <span className="flex min-w-0 items-start gap-2">
-              <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />
-              <span>
-                <span className="block text-xs font-medium text-[var(--pc-text-bright)]">
-                  {t.chat.modeAskLabel}
-                </span>
-                <span className="mt-0.5 block text-[10px] leading-snug text-[var(--pc-text-muted)]">
-                  {t.chat.modeAskDesc}
-                </span>
-              </span>
-            </span>
-            {conversationMode === "ask" && (
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
-            )}
-          </button>
-
-          <div className="flex w-full cursor-not-allowed items-start justify-between gap-2 border-t border-[var(--pc-border)] px-3 py-2 opacity-55">
-            <span className="flex min-w-0 items-start gap-2">
-              <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pc-text-muted)]" />
-              <span>
-                <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--pc-text)]">
-                  <span>{t.chat.modeBuilderLabel}</span>
-                  <span className="rounded bg-[var(--pc-bg-surface)] px-1 py-0 text-[9px] text-[var(--pc-text-muted)]">
-                    {t.chat.phase3Badge}
-                  </span>
-                </span>
-                <span className="mt-0.5 block text-[10px] leading-snug text-[var(--pc-text-muted)]">
-                  {t.chat.modeBuilderDesc}
-                </span>
-              </span>
-            </span>
-          </div>
         </div>
       )}
 

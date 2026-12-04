@@ -10,7 +10,6 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type {
-  AgentConversationMode,
   AgentPermissionMode,
   AgentPromptRequest,
   AgentPromptResponse,
@@ -112,8 +111,6 @@ export class PiSessionHost {
   private activeRunPromise: Promise<void> | null = null;
   private disposed = false;
   private permissionMode: AgentPermissionMode;
-  private conversationMode: AgentConversationMode = "agent";
-  private defaultToolNames: string[] = [];
 
   private pendingTextDelta = "";
   private pendingThinkingDelta = "";
@@ -230,7 +227,6 @@ export class PiSessionHost {
             createSafetyGuardExtension({
               workspaceRoot: cwd,
               getPermissionMode: () => this.permissionMode,
-              getConversationMode: () => this.conversationMode,
               onApprovalRequired: async (req) => {
                 const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
                 if (this.disposed) {
@@ -447,26 +443,12 @@ export class PiSessionHost {
 
     runtime.setRebindSession(async (nextSession) => {
       await nextSession.bindExtensions({});
-      this.defaultToolNames = [...nextSession.getActiveToolNames()];
-      this.applyConversationModeTools(nextSession);
       this.attachSessionListeners(nextSession);
     });
 
     await runtime.session.bindExtensions({});
-    this.defaultToolNames = [...runtime.session.getActiveToolNames()];
-    this.applyConversationModeTools(runtime.session);
     this.attachSessionListeners(runtime.session);
     this.runtime = runtime;
-  }
-
-  private applyConversationModeTools(session: AgentSession): void {
-    if (this.conversationMode === "ask") {
-      session.setActiveToolsByName(this.defaultToolNames.includes("read") ? ["read"] : []);
-      return;
-    }
-    if (this.defaultToolNames.length > 0) {
-      session.setActiveToolsByName(this.defaultToolNames);
-    }
   }
 
   private requireRuntime(): AgentSessionRuntime {
@@ -509,7 +491,6 @@ export class PiSessionHost {
         : null,
       thinkingLevel: clampThinking(session.thinkingLevel),
       permissionMode: this.permissionMode,
-      conversationMode: this.conversationMode,
       activeTools: session.getActiveToolNames(),
       pendingSteering: [...session.getSteeringMessages()],
       pendingFollowUp: [...session.getFollowUpMessages()],
@@ -545,11 +526,6 @@ export class PiSessionHost {
     if (req.permissionMode !== undefined) {
       this.permissionMode = req.permissionMode;
       await this.settingsService.setPermissionMode(req.permissionMode);
-    }
-
-    if (req.conversationMode !== undefined) {
-      this.conversationMode = req.conversationMode;
-      this.applyConversationModeTools(session);
     }
 
     return this.getStateSnapshot();

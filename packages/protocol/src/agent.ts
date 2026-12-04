@@ -66,9 +66,6 @@ export const AgentPermissionModeSchema = Type.Union([
 ]);
 export type AgentPermissionMode = Static<typeof AgentPermissionModeSchema>;
 
-export const AgentConversationModeSchema = Type.Union([Type.Literal("agent"), Type.Literal("ask")]);
-export type AgentConversationMode = Static<typeof AgentConversationModeSchema>;
-
 export const AgentContextUsageSchema = Type.Object({
   tokens: Type.Union([Type.Number(), Type.Null()]),
   contextWindow: Type.Number(),
@@ -81,7 +78,6 @@ export const UpdateAgentConfigRequestSchema = Type.Object({
   modelId: Type.Optional(Type.String({ minLength: 1 })),
   thinkingLevel: Type.Optional(ThinkingLevelSchema),
   permissionMode: Type.Optional(AgentPermissionModeSchema),
-  conversationMode: Type.Optional(AgentConversationModeSchema),
 });
 export type UpdateAgentConfigRequest = Static<typeof UpdateAgentConfigRequestSchema>;
 
@@ -92,7 +88,6 @@ export const AgentStateSnapshotSchema = Type.Object({
   activeModel: Type.Union([AgentActiveModelSchema, Type.Null()]),
   thinkingLevel: ThinkingLevelSchema,
   permissionMode: AgentPermissionModeSchema,
-  conversationMode: AgentConversationModeSchema,
   activeTools: Type.Array(Type.String()),
   pendingSteering: Type.Array(Type.String()),
   pendingFollowUp: Type.Array(Type.String()),
