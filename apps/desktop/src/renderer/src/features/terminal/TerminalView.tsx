@@ -43,7 +43,9 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     fitAddon.fit();
     const id = terminalIdRef.current;
     if (id && term.cols >= 2 && term.rows >= 1) {
-      void window.picodeBridge.resizeTerminal({ id, cols: term.cols, rows: term.rows });
+      void window.picodeBridge
+        .resizeTerminal({ id, cols: term.cols, rows: term.rows })
+        .catch(() => undefined);
     }
   }, []);
 

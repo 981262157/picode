@@ -7,7 +7,12 @@ export default defineConfig({
   main: {
     build: {
       externalizeDeps: {
-        exclude: ["@picode/protocol"],
+        exclude: [
+          "@picode/protocol",
+          "@picode/context-engine",
+          "@picode/lsp-manager",
+          "@picode/agent-runtime",
+        ],
       },
       rollupOptions: {
         output: {

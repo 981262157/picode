@@ -403,17 +403,17 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 - **可选增量切片（Slice 2.5，或并入 Phase 3 之前）**：编辑器右上角 **▶ 一键运行（Run Active File / Project Script）** 与专用 Run 终端联动（运行前自动保存、`run-resolver` 安全路径转义、Stop 中断）。
 - **验收标准**：编辑器具备真实报错标红与跳转；Agent 改代码进入待审 Diff 视图，可 Accept / Reject / 一键回滚。
 
-### Phase 3：Trae SOLO 亮点对齐（Builder + Inline Edit + Preview + MCP，1~2 周）
-- 实现 **Builder / SOLO 闭环**：多步任务清单、改后自动拉取 LSP Diagnostics 自愈修复。
-- 实现 **Inline Edit（`Ctrl+K`）**：Monaco `ContentWidget` 内联输入与原地 Diff 预览。
-- 实现 **Live Preview**：中栏基于 `WebContentsView` 内嵌预览本地 Web 服务，自动捕获运行报错喂给 Agent。
-- 接入 `.picode/rules` 规则引擎（`pi.on("before_agent_start")`）与 `createMcpExtension()` + `mcp-policy.ts`（在 Settings UI 中可视化配置 `mcp.json`）。
-- **验收标准**：用一句自然语言让 SOLO 搭建新功能，从写代码、触发 TS/ESLint 自愈到内嵌网页预览全部在同一窗口闭环完成。
+### Phase 3：Trae SOLO 亮点对齐（Builder + Inline Edit + Preview + MCP，已完成 Slice 3.1–3.5）
+- 实现 **Builder / SOLO 闭环**：多步任务清单、改后自动拉取 LSP Diagnostics 自愈修复（带 `maxIterations` 熔断器）。
+- 实现 **Inline Edit（`Ctrl+K`）**：Monaco `ContentWidget` 内联输入与原地红绿 Diff 预览。
+- 实现 **Live Preview**：中栏基于隔离沙箱 `WebContentsView`（`persist:picode-preview`、`http/https` 白名单）内嵌预览本地 Web 服务，自动捕获运行报错喂给 Agent。
+- 接入 `.picode/rules` 规则引擎（`pi.on("before_agent_start")`）、`compact-anchor` 与 `createMcpExtension()` + `mcp-policy.ts`（在 Settings UI 中可视化配置 `mcp.json`）。
+- **验收状态**：已通过单元测试与 Electron 端到端冒烟验证。
 
-### Phase 4：全栈升华与打包交付（1 周）
-- 完成 WASM SQLite Trace 存储、Insights 可视化看板、Pi 树形分支切换 UI。
-- 编写 `evals/run-eval.ts` 跑通对比评测，记录量化结果到 `docs/EVAL_BENCHMARK.md`。
-- 配置 `electron-builder` 打包 Windows `.exe` 安装包，完善 `README.md` 与演示视频/GIF。
+### Phase 4：全栈升华与打包交付（已完成 Slice 4.1–4.4）
+- 完成 `trace-redactor` 密钥脱敏 + WASM SQLite（`sql.js`）Trace 落库、Insights 延迟瀑布图看板、Pi 原生树形分支回溯与 Fork UI。
+- 编写 `evals/run-eval.ts` 跑通 5 项多文件严格 TS 对比评测，量化结果已沉淀至 [EVAL_BENCHMARK.md](./EVAL_BENCHMARK.md)（Full Stack Pass@1 **100%** vs Baseline **0%**）。
+- 配置 `electron-builder` 打包独立 Windows 便携版 `.exe`（验证 `app.asar.unpacked`、TypeScript `.d.ts` 库、Monaco Worker 与 ConPTY 冒烟全绿），完善 `README.md` 与 `docs/HANDOFF.md`（含面试复盘）。
 
 ---
 
@@ -423,7 +423,7 @@ globs: ["apps/desktop/src/renderer/**/*.tsx"]
 2. **TypeScript 6.0 `"types"` 约束与工作区构建顺序**：
    - 本仓库使用 `typescript@6.0.3`（默认不隐式加载全局 `@types/*`），所有 Node 包与 Electron Main 配置必须显式写入 `"types": ["node"]`；
    - `electron.vite.config.ts` 中主进程构建产物 `out/main/index.mjs` 会保持 `@picode/agent-runtime` 与 `@picode/lsp-manager` 为外部依赖导入，而 `@picode/protocol` 内联；因此**修改任何工作区包后必须先执行 `npm run build:packages`**（按 `protocol -> lsp-manager -> agent-runtime` 顺序编译出 `dist/`），再执行 `@picode/desktop` 的 `typecheck` / `build` / `smoke`。新增工作区依赖后需运行 `npm install --prefer-offline --no-audit` 刷新 `node_modules/@picode/*` 软链。
-   - **Phase 4 打包提醒**：运行 `electron-builder` 打包独立 `.exe` 时，需确保工作区包被正确打入或解除外部化，避免便携版缺少软链指向而启动报错。
+   - **Phase 4 打包已实测落地**：`electron.vite.config.ts` 已解除对 4 个内部工作区包（`@picode/protocol`/`context-engine`/`lsp-manager`/`agent-runtime`）的外部化，避免便携版因 npm 软链缺失启动失败；同时由于 `electron-builder` 默认会裁剪 `node_modules/**/*.d.ts`，需在 `electron-builder.yml` 中通过 `extraResources` 复制完整 `node_modules/typescript`（保留 `lib/*.d.ts` 供 `tsc` 读取），并通过 `asarUnpack` 拆包 `node-pty` / `sql.js` / `typescript` / `typescript-language-server`；`cli-checker.ts` 与 `lsp-supervisor.ts` 优先解析 `app.asar.unpacked` 物理路径配合 `ELECTRON_RUN_AS_NODE=1` 执行。
 3. **主进程派生 CLI 子进程与 Windows `.cmd` 陷阱（已实测）**：
    - 在 Electron 主进程中 `process.execPath` 指向的是 `electron.exe` 而非系统 `node.exe`；且 Node 22+ 在 Windows 上直接 `spawn("tool.cmd")`（`shell: false`）会抛出 `EINVAL`。
    - **标准做法**（已在 `cli-checker.ts` 验证，Slice 2.3 LSP 需沿用）：优先按 `workspaceRoot` 与 `extraSearchRoots`（包含 `app.getAppPath()` 与 `process.resourcesPath`）向上解析 `node_modules/.../bin/*.js` 入口脚本，并以 `{ ...process.env, ELECTRON_RUN_AS_NODE: "1" }` 配合 `process.execPath` 执行，彻底绕过 `.cmd` 与 `cmd.exe` 黑框/壳注入风险；仅当找不到 JS 入口时才回退至平台可执行文件。

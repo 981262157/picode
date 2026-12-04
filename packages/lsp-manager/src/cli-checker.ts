@@ -365,6 +365,15 @@ export function resolveToolExecutable(
 
   for (const dir of searchDirs) {
     const candidate = join(dir, relativeScriptPath);
+    const unpackedCandidate = candidate.replace(/app\.asar([\\/])/g, "app.asar.unpacked$1");
+    if (unpackedCandidate !== candidate && existsSync(unpackedCandidate)) {
+      return {
+        command: process.execPath,
+        baseArgs: [unpackedCandidate],
+        isNodeScript: true,
+        shell: false,
+      };
+    }
     if (existsSync(candidate)) {
       return {
         command: process.execPath,

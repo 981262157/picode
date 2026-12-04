@@ -17,6 +17,10 @@ interface ActiveTerminal {
   proc: pty.IPty;
   shell: string;
   cwd: string;
+  cols: number;
+  rows: number;
+  pipeReady: boolean;
+  pendingResize: { cols: number; rows: number } | null;
   pendingData: string;
   flushTimer: NodeJS.Timeout | null;
   exitEmitted: boolean;
@@ -138,6 +142,10 @@ export class PtyManager {
       proc,
       shell: params.label,
       cwd: params.cwd,
+      cols: safeCols,
+      rows: safeRows,
+      pipeReady: false,
+      pendingResize: null,
       pendingData: "",
       flushTimer: null,
       exitEmitted: false,
@@ -147,6 +155,18 @@ export class PtyManager {
     proc.onData((data) => {
       const current = this.terminals.get(params.id);
       if (!current) return;
+      if (!current.pipeReady) {
+        current.pipeReady = true;
+        if (current.pendingResize && !current.exitEmitted) {
+          const { cols, rows } = current.pendingResize;
+          current.pendingResize = null;
+          try {
+            current.proc.resize(cols, rows);
+          } catch {
+            // ignore race if PTY exited simultaneously
+          }
+        }
+      }
       current.pendingData += data;
       if (current.pendingData.length >= DATA_BATCH_FLUSH_CHARS) {
         this.flushData(params.id);
@@ -213,16 +233,31 @@ export class PtyManager {
 
   write(id: string, data: string): void {
     const term = this.terminals.get(id);
-    if (!term) return;
-    term.proc.write(data);
+    if (!term || term.exitEmitted) return;
+    try {
+      term.proc.write(data);
+    } catch {
+      // ignore writes racing with PTY exit
+    }
   }
 
   resize(id: string, cols: number, rows: number): void {
     const term = this.terminals.get(id);
-    if (!term) return;
+    if (!term || term.exitEmitted) return;
     const safeCols = Math.max(2, Math.floor(cols));
     const safeRows = Math.max(1, Math.floor(rows));
-    term.proc.resize(safeCols, safeRows);
+    if (safeCols === term.cols && safeRows === term.rows) return;
+    term.cols = safeCols;
+    term.rows = safeRows;
+    if (!term.pipeReady) {
+      term.pendingResize = { cols: safeCols, rows: safeRows };
+      return;
+    }
+    try {
+      term.proc.resize(safeCols, safeRows);
+    } catch {
+      // ignore races when PTY closes before resize is applied
+    }
   }
 
   kill(id: string, emitExit = true): void {

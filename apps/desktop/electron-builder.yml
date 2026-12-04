@@ -1,0 +1,31 @@
+appId: dev.picode.desktop
+productName: Pi-Code
+electronVersion: "45.5.0"
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+  - "!**/node_modules/@picode/**"
+  - "node_modules/typescript/lib/*.d.ts"
+asar: true
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+  - "**/node_modules/sql.js/**"
+  - "**/node_modules/typescript/**"
+  - "**/node_modules/typescript-language-server/**"
+extraResources:
+  - from: "../../node_modules/typescript"
+    to: "node_modules/typescript"
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  signAndEditExecutable: false
+portable:
+  artifactName: "Pi-Code-${version}-win-${arch}.exe"
+npmRebuild: false

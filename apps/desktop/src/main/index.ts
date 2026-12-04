@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,8 +25,25 @@ import { DesktopRuntimeBridge } from "./runtime-bridge.js";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const isSmokeMode = process.env.PICODE_SMOKE_CHECK === "1" || process.argv.includes("--smoke-exit");
+const smokeLogFile = isSmokeMode ? process.env.PICODE_SMOKE_LOG : undefined;
+
+function writeSmokeLog(line: string): void {
+  if (!smokeLogFile) return;
+  try {
+    appendFileSync(smokeLogFile, `[${new Date().toISOString()}] ${line}\n`, "utf8");
+  } catch {
+    // ignore smoke log write failure
+  }
+}
+
 if (isSmokeMode) {
   app.setPath("userData", join(tmpdir(), "picode-smoke-userdata"));
+  process.on("uncaughtException", (err) => {
+    writeSmokeLog(`UNCAUGHT_EXCEPTION: ${err.stack ?? err.message}`);
+  });
+  process.on("unhandledRejection", (reason) => {
+    writeSmokeLog(`UNHANDLED_REJECTION: ${String(reason)}`);
+  });
 }
 
 function installAcceleratorMenu(): void {
@@ -1796,61 +1821,60 @@ async function runSmokeVerification(
     `);
 
     const menuBarHidden = !win.isMenuBarVisible();
-    console.log(
-      "ELECTRON_SMOKE_OK",
-      JSON.stringify({
-        ...smokeResult,
-        onboardingVerified,
-        settingsSmoke,
-        chatSmoke: {
-          ...chatSmoke,
-          capturedSmokeImageInRequest,
-          capturedSmokeLogInRequest,
-          capturedSmokeRuleInRequest,
-        },
-        diagnosticsSmoke,
-        lspSmoke,
-        safetyAndDiffSmoke: {
-          ...safetyAndDiffSmoke,
-          existingAfterRollback,
-          createdRemovedAfterRollback,
-        },
-        runnerSmoke: {
-          ...runnerSetup,
-          ...runnerSmoke,
-        },
-        composerSmoke,
-        builderSmoke: {
-          ...builderSmoke,
-          healedFileDisk,
-        },
-        inlineEditSmoke,
-        mcpSmoke: {
-          ...mcpSmoke,
-          mcpFlagDisk,
-        },
-        previewSmoke: {
-          ...previewSmoke,
-          capturedSmokePreviewErrorInRequest,
-        },
-        insightsSmoke: {
-          ...insightsSmoke,
-          totalRunsDb: insightsBeforeClear.totalRuns,
-          totalToolCallsDb: insightsBeforeClear.totalToolCalls,
-          builderHealAttemptsDb: insightsBeforeClear.builderHealAttempts,
-          builderHealSuccessesDb: insightsBeforeClear.builderHealSuccesses,
-          traceDbBytes: traceDbBytes.length,
-          traceDbHasNoSkSmokeSecret,
-        },
-        sessionTreeSmoke,
-        restoredOpenAiMask,
-        focusInfo,
-        diskSaved,
-        menuBarHidden,
-        terminalOutputVerified,
-        consoleErrors,
-      }),
-    );
+    const smokeSummaryJson = JSON.stringify({
+      ...smokeResult,
+      onboardingVerified,
+      settingsSmoke,
+      chatSmoke: {
+        ...chatSmoke,
+        capturedSmokeImageInRequest,
+        capturedSmokeLogInRequest,
+        capturedSmokeRuleInRequest,
+      },
+      diagnosticsSmoke,
+      lspSmoke,
+      safetyAndDiffSmoke: {
+        ...safetyAndDiffSmoke,
+        existingAfterRollback,
+        createdRemovedAfterRollback,
+      },
+      runnerSmoke: {
+        ...runnerSetup,
+        ...runnerSmoke,
+      },
+      composerSmoke,
+      builderSmoke: {
+        ...builderSmoke,
+        healedFileDisk,
+      },
+      inlineEditSmoke,
+      mcpSmoke: {
+        ...mcpSmoke,
+        mcpFlagDisk,
+      },
+      previewSmoke: {
+        ...previewSmoke,
+        capturedSmokePreviewErrorInRequest,
+      },
+      insightsSmoke: {
+        ...insightsSmoke,
+        totalRunsDb: insightsBeforeClear.totalRuns,
+        totalToolCallsDb: insightsBeforeClear.totalToolCalls,
+        builderHealAttemptsDb: insightsBeforeClear.builderHealAttempts,
+        builderHealSuccessesDb: insightsBeforeClear.builderHealSuccesses,
+        traceDbBytes: traceDbBytes.length,
+        traceDbHasNoSkSmokeSecret,
+      },
+      sessionTreeSmoke,
+      restoredOpenAiMask,
+      focusInfo,
+      diskSaved,
+      menuBarHidden,
+      terminalOutputVerified,
+      consoleErrors,
+    });
+    console.log("ELECTRON_SMOKE_OK", smokeSummaryJson);
+    writeSmokeLog(`ELECTRON_SMOKE_OK ${smokeSummaryJson}`);
     const ok =
       smokeResult.hasMonaco &&
       smokeResult.hasTitleBar &&
@@ -1988,6 +2012,9 @@ async function runSmokeVerification(
     app.exit(ok ? 0 : 1);
   } catch (error) {
     console.error("ELECTRON_SMOKE_FAILED", error);
+    writeSmokeLog(
+      `ELECTRON_SMOKE_FAILED ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    );
     await new Promise<void>((resolve) =>
       mockServer ? mockServer.close(() => resolve()) : resolve(),
     );
@@ -2009,6 +2036,7 @@ async function runSmokeVerification(
 }
 
 app.whenReady().then(async () => {
+  writeSmokeLog("APP_WHEN_READY");
   installAcceleratorMenu();
 
   let smokeWorkspace: string | undefined;
@@ -2061,7 +2089,11 @@ app.whenReady().then(async () => {
 
   activeDiagnosticsService = new DesktopDiagnosticsService({
     initialWorkspaceRoot: smokeWorkspace ?? null,
-    extraSearchRoots: [app.getAppPath(), process.resourcesPath].filter(Boolean),
+    extraSearchRoots: [
+      process.resourcesPath ?? "",
+      process.resourcesPath ? join(process.resourcesPath, "app.asar.unpacked") : "",
+      app.getAppPath(),
+    ].filter(Boolean),
     onSnapshotUpdated: (snapshot) => {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
@@ -2140,8 +2172,10 @@ app.whenReady().then(async () => {
     credentialsStorePromise,
   ]);
   activePreviewService.attachWindow(win);
+  writeSmokeLog(`MAIN_WINDOW_READY errors=${consoleErrors.length}`);
 
   if (isSmokeMode && smokeWorkspace && smokeAgentDir) {
+    writeSmokeLog("RUN_SMOKE_START");
     await runSmokeVerification(
       win,
       consoleErrors,

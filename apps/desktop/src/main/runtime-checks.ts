@@ -73,7 +73,9 @@ export async function probeWasmSqlite(
 ): Promise<{ ready: boolean; error?: string }> {
   try {
     const initSqlJs = (await import("sql.js")).default;
-    const wasmPath = pkgRequire.resolve("sql.js/dist/sql-wasm.wasm");
+    const rawWasmPath = pkgRequire.resolve("sql.js/dist/sql-wasm.wasm");
+    const unpackedWasmPath = rawWasmPath.replace(/app\.asar([\\/])/g, "app.asar.unpacked$1");
+    const wasmPath = existsSync(unpackedWasmPath) ? unpackedWasmPath : rawWasmPath;
     if (!existsSync(wasmPath)) {
       return { ready: false, error: `Missing sql-wasm.wasm at ${wasmPath}` };
     }

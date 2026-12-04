@@ -57,11 +57,13 @@ export const RunTerminalView = forwardRef<RunTerminalViewHandle, RunTerminalView
         useRunStore.getState().setTerminalSize(term.cols, term.rows);
         const { activeRunId: runId, status } = useRunStore.getState();
         if (runId && status === "running") {
-          void window.picodeBridge.resizeTerminal({
-            id: runId,
-            cols: term.cols,
-            rows: term.rows,
-          });
+          void window.picodeBridge
+            .resizeTerminal({
+              id: runId,
+              cols: term.cols,
+              rows: term.rows,
+            })
+            .catch(() => undefined);
         }
       }
     }, []);

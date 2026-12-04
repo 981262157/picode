@@ -212,6 +212,11 @@ export function resolveLanguageServerExecutable(
   let tsserverPath: string | null = null;
   for (const dir of searchDirs) {
     const tsCandidate = join(dir, "node_modules", "typescript", "lib", "tsserver.js");
+    const unpackedTs = tsCandidate.replace(/app\.asar([\\/])/g, "app.asar.unpacked$1");
+    if (unpackedTs !== tsCandidate && existsSync(unpackedTs)) {
+      tsserverPath = unpackedTs;
+      break;
+    }
     if (existsSync(tsCandidate)) {
       tsserverPath = tsCandidate;
       break;
@@ -220,6 +225,16 @@ export function resolveLanguageServerExecutable(
 
   for (const dir of searchDirs) {
     const cliCandidate = join(dir, "node_modules", "typescript-language-server", "lib", "cli.mjs");
+    const unpackedCli = cliCandidate.replace(/app\.asar([\\/])/g, "app.asar.unpacked$1");
+    if (unpackedCli !== cliCandidate && existsSync(unpackedCli)) {
+      return {
+        command: process.execPath,
+        baseArgs: [unpackedCli, "--stdio"],
+        isNodeScript: true,
+        shell: false,
+        tsserverPath,
+      };
+    }
     if (existsSync(cliCandidate)) {
       return {
         command: process.execPath,

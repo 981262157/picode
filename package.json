@@ -21,6 +21,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "eval": "npx tsx evals/run-eval.ts",
+    "package:desktop": "npm run build:desktop && npm run package:win --workspace=@picode/desktop",
     "clean": "node scripts/workspace-run.mjs clean"
   },
   "devDependencies": {
