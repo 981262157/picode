@@ -1644,6 +1644,38 @@ async function runSmokeVerification(
       })()
     `);
 
+    // Slice 4.1 Smoke: WASM SQLite Trace Telemetry + Secret Redaction + Insights Dashboard
+    const insightsBeforeClear = await runtimeBridge.getTelemetryInsights();
+    const traceDbPath = join(smokeAgentDir, "telemetry", "traces.sqlite");
+    const traceDbBytes = existsSync(traceDbPath) ? readFileSync(traceDbPath) : Buffer.alloc(0);
+    const traceDbHasNoSkSmokeSecret = !traceDbBytes.toString("latin1").includes("sk-smoke");
+
+    const insightsSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        document.querySelector('[data-testid="panel-tab-insights"]')?.click();
+        while (!document.querySelector('[data-testid="insights-view"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        while (document.querySelectorAll('[data-testid="insights-run-item"]').length === 0 && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const runItemCount = document.querySelectorAll('[data-testid="insights-run-item"]').length;
+        const hasWaterfall = Boolean(document.querySelector('[data-testid="insights-waterfall"]'));
+        const kpiRunsText = document.querySelector('[data-testid="insights-kpi-runs"]')?.textContent ?? "";
+        const kpiAcceptText = document.querySelector('[data-testid="insights-kpi-quality"]')?.textContent ?? "";
+
+        document.querySelector('[data-testid="panel-tab-terminal"]')?.click();
+        return {
+          sawInsightsView: Boolean(document.querySelector('[data-testid="insights-view"]')),
+          runItemCount,
+          hasWaterfall,
+          kpiRunsText,
+          kpiAcceptText,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1681,6 +1713,15 @@ async function runSmokeVerification(
         previewSmoke: {
           ...previewSmoke,
           capturedSmokePreviewErrorInRequest,
+        },
+        insightsSmoke: {
+          ...insightsSmoke,
+          totalRunsDb: insightsBeforeClear.totalRuns,
+          totalToolCallsDb: insightsBeforeClear.totalToolCalls,
+          builderHealAttemptsDb: insightsBeforeClear.builderHealAttempts,
+          builderHealSuccessesDb: insightsBeforeClear.builderHealSuccesses,
+          traceDbBytes: traceDbBytes.length,
+          traceDbHasNoSkSmokeSecret,
         },
         restoredOpenAiMask,
         focusInfo,
@@ -1784,6 +1825,14 @@ async function runSmokeVerification(
       capturedSmokePreviewErrorInRequest &&
       previewSmoke.previewFixReplyVerified &&
       previewSmoke.closedPreviewPane &&
+      insightsSmoke.sawInsightsView &&
+      insightsSmoke.runItemCount >= 3 &&
+      insightsSmoke.hasWaterfall &&
+      insightsBeforeClear.totalRuns >= 3 &&
+      insightsBeforeClear.totalToolCalls >= 2 &&
+      insightsBeforeClear.builderHealSuccesses >= 1 &&
+      traceDbBytes.length > 0 &&
+      traceDbHasNoSkSmokeSecret &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -1925,6 +1974,13 @@ app.whenReady().then(async () => {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send(IPC_CHANNELS.BUILDER_STATE_UPDATED, snapshot);
+        }
+      }
+    },
+    onTelemetryUpdated: (summary) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.TELEMETRY_UPDATED, summary);
         }
       }
     },

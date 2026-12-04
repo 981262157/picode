@@ -1,6 +1,7 @@
 import { loadProjectRules, selectRulesForContext } from "@picode/context-engine";
 import type { InlineEditRequest, InlineEditResponse } from "@picode/protocol";
 import type { SettingsCenterService } from "./settings-service.js";
+import type { TelemetryStore } from "./telemetry.js";
 
 /**
  * Strip optional outer markdown code fences while preserving code indentation inside the replacement.
@@ -32,6 +33,7 @@ export async function runPiInlineEdit(options: {
   agentDir: string;
   preferredProvider?: string;
   preferredModelId?: string;
+  telemetryStore?: TelemetryStore;
   req: InlineEditRequest;
 }): Promise<InlineEditResponse> {
   const modelRuntime = options.settingsService.getModelRuntime();
@@ -121,33 +123,66 @@ export async function runPiInlineEdit(options: {
     .filter(Boolean)
     .join("\n\n");
 
-  const assistantMsg = await modelRuntime.completeSimple(
-    selectedModel,
-    {
-      systemPrompt,
-      messages: [
-        {
-          role: "user",
-          content: userPrompt,
-          timestamp: Date.now(),
-        },
-      ],
-    },
-    {
-      maxTokens: Math.min(4096, selectedModel.maxTokens || 4096),
-      signal: AbortSignal.timeout(25_000),
-    },
-  );
-
-  if (assistantMsg.stopReason === "error") {
-    throw new Error(assistantMsg.errorMessage || "Inline edit generation failed.");
-  }
-
-  const rawText = extractTextContent(
-    assistantMsg.content as Array<{ type: string; text?: string }>,
-  );
-  return {
-    replacementText: stripCodeFences(rawText),
+  const traceRunId = options.telemetryStore?.startRun({
+    sessionId: "inline-edit",
+    mode: "inline_edit",
+    provider: selectedModel.provider,
     modelId: selectedModel.id,
-  };
+    promptText: `${options.req.relPath}: ${options.req.instruction}`,
+  });
+
+  try {
+    const assistantMsg = await modelRuntime.completeSimple(
+      selectedModel,
+      {
+        systemPrompt,
+        messages: [
+          {
+            role: "user",
+            content: userPrompt,
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      {
+        maxTokens: Math.min(4096, selectedModel.maxTokens || 4096),
+        signal: AbortSignal.timeout(25_000),
+      },
+    );
+
+    if (traceRunId && options.telemetryStore && assistantMsg.usage) {
+      options.telemetryStore.addUsage(traceRunId, {
+        inputTokens: assistantMsg.usage.input,
+        outputTokens: assistantMsg.usage.output,
+        cacheReadTokens: assistantMsg.usage.cacheRead,
+        cacheWriteTokens: assistantMsg.usage.cacheWrite,
+        totalTokens: assistantMsg.usage.totalTokens,
+        costUsd: assistantMsg.usage.cost?.total,
+      });
+    }
+
+    if (assistantMsg.stopReason === "error") {
+      throw new Error(assistantMsg.errorMessage || "Inline edit generation failed.");
+    }
+
+    if (traceRunId) {
+      options.telemetryStore?.finishRun(traceRunId, { status: "success" });
+    }
+
+    const rawText = extractTextContent(
+      assistantMsg.content as Array<{ type: string; text?: string }>,
+    );
+    return {
+      replacementText: stripCodeFences(rawText),
+      modelId: selectedModel.id,
+    };
+  } catch (err) {
+    if (traceRunId) {
+      options.telemetryStore?.finishRun(traceRunId, {
+        status: "error",
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+    throw err;
+  }
 }

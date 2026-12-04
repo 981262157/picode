@@ -21,6 +21,7 @@ import type {
   InlineEditResponse,
   McpStateSnapshot,
   ThinkingLevel,
+  TraceRunMode,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { runPiInlineEdit } from "./inline-edit.js";
@@ -36,6 +37,7 @@ import {
 import { McpConfigService } from "./mcp-service.js";
 import type { SettingsCenterService } from "./settings-service.js";
 import { abortSessionRun, dispatchSessionInput } from "./steering-adapter.js";
+import type { TelemetryStore } from "./telemetry.js";
 
 const DELTA_BATCH_MS = 16;
 const MAX_PREVIEW_CHARS = 2000;
@@ -62,6 +64,8 @@ export interface PiSessionHostOptions {
   ) => Promise<string | undefined> | string | undefined;
   /** Dynamic getter for extra compaction anchors (pending ChangeSet files, active targets). */
   getWorkspaceAnchors?: () => readonly string[];
+  /** Optional WASM SQLite telemetry store recording run/span waterfall & token usage metrics. */
+  telemetryStore?: TelemetryStore;
 }
 
 interface PendingApprovalEntry {
@@ -130,6 +134,7 @@ export class PiSessionHost {
   private readonly getProblemsSummary?: PiSessionHostOptions["getProblemsSummary"];
   private readonly getAfterMutationDiagnostics?: PiSessionHostOptions["getAfterMutationDiagnostics"];
   private readonly getWorkspaceAnchors?: PiSessionHostOptions["getWorkspaceAnchors"];
+  private readonly telemetryStore?: TelemetryStore;
   private readonly eventListeners = new Set<(event: AgentStreamEvent) => void>();
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
 
@@ -138,6 +143,14 @@ export class PiSessionHost {
   private activeRunPromise: Promise<void> | null = null;
   private disposed = false;
   private permissionMode: AgentPermissionMode;
+  private telemetryMode: TraceRunMode = "chat";
+  private pendingPromptText = "";
+  private activeTrace: {
+    runId: string;
+    hasError: boolean;
+    errorMessage: string | null;
+    toolSpans: Map<string, string>;
+  } | null = null;
 
   private pendingTextDelta = "";
   private pendingThinkingDelta = "";
@@ -157,6 +170,7 @@ export class PiSessionHost {
     this.getProblemsSummary = options.getProblemsSummary;
     this.getAfterMutationDiagnostics = options.getAfterMutationDiagnostics;
     this.getWorkspaceAnchors = options.getWorkspaceAnchors;
+    this.telemetryStore = options.telemetryStore;
     this.permissionMode = options.settingsService.getPermissionMode();
   }
 
@@ -164,6 +178,10 @@ export class PiSessionHost {
     const host = new PiSessionHost(options);
     await host.rebuildRuntime(host.cwd);
     return host;
+  }
+
+  setTelemetryMode(mode: TraceRunMode): void {
+    this.telemetryMode = mode;
   }
 
   subscribeEvents(listener: (event: AgentStreamEvent) => void): () => void {
@@ -294,6 +312,29 @@ export class PiSessionHost {
       ) => {
         const sessionId = this.runtime?.session.sessionId ?? fallbackSessionId;
         this.flushPendingDeltas();
+        if (this.telemetryStore && this.activeTrace) {
+          const existingSpanId = this.activeTrace.toolSpans.get(blocked.toolCallId);
+          if (existingSpanId) {
+            this.activeTrace.toolSpans.delete(blocked.toolCallId);
+            this.telemetryStore.finishSpan(existingSpanId, {
+              status: "blocked",
+              summary: blocked.reason,
+              durationMs: 0,
+            });
+          } else {
+            const blockedSpanId = this.telemetryStore.startSpan({
+              runId: this.activeTrace.runId,
+              kind: "tool_call",
+              name: blocked.toolName,
+              summary: blocked.reason,
+            });
+            this.telemetryStore.finishSpan(blockedSpanId, {
+              status: "blocked",
+              summary: blocked.reason,
+              durationMs: 0,
+            });
+          }
+        }
         this.emitEvent({
           type: "tool_blocked",
           sessionId,
@@ -389,16 +430,40 @@ export class PiSessionHost {
 
   private handleSessionEvent(sessionId: string, event: AgentSessionEvent): void {
     switch (event.type) {
-      case "agent_start":
+      case "agent_start": {
         this.flushPendingDeltas();
+        if (this.telemetryStore && !this.activeTrace) {
+          const activeModel = this.runtime?.session.model;
+          const runId = this.telemetryStore.startRun({
+            sessionId,
+            mode: this.telemetryMode,
+            provider: activeModel?.provider ?? "unknown",
+            modelId: activeModel?.id ?? "unknown",
+            promptText: this.pendingPromptText,
+          });
+          this.pendingPromptText = "";
+          this.activeTrace = {
+            runId,
+            hasError: false,
+            errorMessage: null,
+            toolSpans: new Map(),
+          };
+        }
         this.emitEvent({ type: "run_start", sessionId });
         break;
+      }
 
       case "message_update": {
         const ame = event.assistantMessageEvent;
         if (ame?.type === "text_delta" && typeof ame.delta === "string") {
+          if (this.activeTrace) {
+            this.telemetryStore?.recordFirstToken(this.activeTrace.runId);
+          }
           this.queueDelta("text", sessionId, ame.delta);
         } else if (ame?.type === "thinking_delta" && typeof ame.delta === "string") {
+          if (this.activeTrace) {
+            this.telemetryStore?.recordFirstToken(this.activeTrace.runId);
+          }
           this.queueDelta("thinking", sessionId, ame.delta);
         }
         break;
@@ -409,8 +474,30 @@ export class PiSessionHost {
           role?: string;
           stopReason?: string;
           errorMessage?: string;
+          usage?: {
+            input?: number;
+            output?: number;
+            cacheRead?: number;
+            cacheWrite?: number;
+            totalTokens?: number;
+            cost?: { total?: number };
+          };
         };
+        if (msg?.role === "assistant" && msg.usage && this.activeTrace) {
+          this.telemetryStore?.addUsage(this.activeTrace.runId, {
+            inputTokens: msg.usage.input,
+            outputTokens: msg.usage.output,
+            cacheReadTokens: msg.usage.cacheRead,
+            cacheWriteTokens: msg.usage.cacheWrite,
+            totalTokens: msg.usage.totalTokens,
+            costUsd: msg.usage.cost?.total,
+          });
+        }
         if (msg?.role === "assistant" && msg.stopReason === "error" && msg.errorMessage) {
+          if (this.activeTrace) {
+            this.activeTrace.hasError = true;
+            this.activeTrace.errorMessage = msg.errorMessage;
+          }
           this.flushPendingDeltas();
           this.emitEvent({
             type: "error",
@@ -421,28 +508,52 @@ export class PiSessionHost {
         break;
       }
 
-      case "tool_execution_start":
+      case "tool_execution_start": {
         this.flushPendingDeltas();
+        const argsPreview = summarizeArgs(event.args);
+        if (this.telemetryStore && this.activeTrace) {
+          const spanId = this.telemetryStore.startSpan({
+            runId: this.activeTrace.runId,
+            kind: "tool_call",
+            name: event.toolName,
+            summary: argsPreview ?? "",
+          });
+          this.activeTrace.toolSpans.set(event.toolCallId, spanId);
+        }
         this.emitEvent({
           type: "tool_start",
           sessionId,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          argsPreview: summarizeArgs(event.args),
+          argsPreview,
         });
         break;
+      }
 
       case "tool_execution_end": {
         const rawDuration = (event as { durationMs?: unknown }).durationMs;
+        const durationMs = typeof rawDuration === "number" ? rawDuration : undefined;
+        const outputPreview = extractToolResultPreview(event.result);
         this.flushPendingDeltas();
+        if (this.telemetryStore && this.activeTrace) {
+          const spanId = this.activeTrace.toolSpans.get(event.toolCallId);
+          if (spanId) {
+            this.activeTrace.toolSpans.delete(event.toolCallId);
+            this.telemetryStore.finishSpan(spanId, {
+              status: event.isError ? "error" : "ok",
+              summary: outputPreview ?? "",
+              durationMs,
+            });
+          }
+        }
         this.emitEvent({
           type: "tool_end",
           sessionId,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
           isError: event.isError,
-          outputPreview: extractToolResultPreview(event.result),
-          durationMs: typeof rawDuration === "number" ? rawDuration : undefined,
+          outputPreview,
+          durationMs,
         });
         break;
       }
@@ -459,6 +570,19 @@ export class PiSessionHost {
 
       case "agent_settled":
         this.flushPendingDeltas();
+        if (this.telemetryStore && this.activeTrace) {
+          const trace = this.activeTrace;
+          this.activeTrace = null;
+          for (const leftoverSpanId of trace.toolSpans.values()) {
+            this.telemetryStore.finishSpan(leftoverSpanId, {
+              status: event.aborted ? "error" : "ok",
+            });
+          }
+          this.telemetryStore.finishRun(trace.runId, {
+            status: event.aborted ? "aborted" : trace.hasError ? "error" : "success",
+            errorMessage: trace.errorMessage,
+          });
+        }
         this.emitEvent({
           type: "run_end",
           sessionId,
@@ -507,6 +631,11 @@ export class PiSessionHost {
     this.flushPendingDeltas();
     this.unsubSession?.();
     this.unsubSession = null;
+    if (this.telemetryStore && this.activeTrace) {
+      const trace = this.activeTrace;
+      this.activeTrace = null;
+      this.telemetryStore.finishRun(trace.runId, { status: "aborted" });
+    }
 
     if (this.runtime) {
       if (this.runtime.session.isStreaming) {
@@ -627,6 +756,7 @@ export class PiSessionHost {
       agentDir: this.agentDir,
       preferredProvider: activeModel?.provider,
       preferredModelId: activeModel?.id,
+      telemetryStore: this.telemetryStore,
       req,
     });
   }
@@ -676,6 +806,7 @@ export class PiSessionHost {
     }
 
     if (!session.isStreaming) {
+      this.pendingPromptText = req.text;
       await this.onRunStarting?.({
         sessionId: session.sessionId,
         promptText: req.text,
@@ -735,6 +866,11 @@ export class PiSessionHost {
     this.flushPendingDeltas();
     this.unsubSession?.();
     this.unsubSession = null;
+    if (this.telemetryStore && this.activeTrace) {
+      const trace = this.activeTrace;
+      this.activeTrace = null;
+      this.telemetryStore.finishRun(trace.runId, { status: "aborted" });
+    }
     if (this.runtime) {
       if (this.runtime.session.isStreaming) {
         await abortSessionRun(this.runtime.session).catch(() => undefined);

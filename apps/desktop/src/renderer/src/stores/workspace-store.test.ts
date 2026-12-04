@@ -127,6 +127,9 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     setPreviewBounds: vi.fn(async () => {}),
     clearPreviewLogs: vi.fn(),
     onPreviewStateUpdated: vi.fn(() => () => {}),
+    getTelemetryInsights: vi.fn(),
+    clearTelemetryTraces: vi.fn(),
+    onTelemetryUpdated: vi.fn(() => () => {}),
   };
 }
 

@@ -44,3 +44,12 @@ export {
   type SettingsCenterServiceOptions,
 } from "./settings-service.js";
 export { abortSessionRun, dispatchSessionInput } from "./steering-adapter.js";
+export {
+  type StartTraceRunInput,
+  type StartTraceSpanInput,
+  TelemetryStore,
+  type TelemetryStoreOptions,
+  type TraceOutcomeKind,
+  type TraceUsageDelta,
+} from "./telemetry.js";
+export { redactTraceText } from "./trace-redactor.js";

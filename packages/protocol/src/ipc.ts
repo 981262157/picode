@@ -50,6 +50,7 @@ import type {
   TestProviderConnectionResult,
   UpdateSettingsRequest,
 } from "./settings.js";
+import type { InsightsSummary } from "./telemetry.js";
 import type {
   CreateTerminalRequest,
   KillTerminalRequest,
@@ -142,6 +143,9 @@ export const IPC_CHANNELS = {
   PREVIEW_SET_BOUNDS: "picode:preview:setBounds",
   PREVIEW_CLEAR_LOGS: "picode:preview:clearLogs",
   PREVIEW_STATE_UPDATED: "picode:preview:stateUpdated",
+  TELEMETRY_GET_INSIGHTS: "picode:telemetry:getInsights",
+  TELEMETRY_CLEAR: "picode:telemetry:clear",
+  TELEMETRY_UPDATED: "picode:telemetry:updated",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -245,6 +249,9 @@ export interface PicodeBridge {
   setPreviewBounds: (req: PreviewBounds) => Promise<void>;
   clearPreviewLogs: () => Promise<PreviewStateSnapshot>;
   onPreviewStateUpdated: (listener: (snapshot: PreviewStateSnapshot) => void) => () => void;
+  getTelemetryInsights: () => Promise<InsightsSummary>;
+  clearTelemetryTraces: () => Promise<InsightsSummary>;
+  onTelemetryUpdated: (listener: (summary: InsightsSummary) => void) => () => void;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

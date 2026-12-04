@@ -17,6 +17,9 @@ const RunTerminalView = lazy(() =>
 const ProblemsView = lazy(() =>
   import("../terminal/ProblemsView").then((m) => ({ default: m.ProblemsView })),
 );
+const InsightsView = lazy(() =>
+  import("../insights/InsightsView").then((m) => ({ default: m.InsightsView })),
+);
 
 export function BottomPanel() {
   const t = useI18n();
@@ -132,6 +135,19 @@ export function BottomPanel() {
             >
               {diagnosticsSummary.total}
             </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="panel-tab-insights"
+            onClick={() => setBottomPanelTab("insights")}
+            className={`border-b py-1.5 text-[11px] font-medium uppercase tracking-wide transition-colors ${
+              bottomPanelTab === "insights"
+                ? "border-[var(--pc-accent)] text-[var(--pc-text-bright)]"
+                : "border-transparent text-[var(--pc-text-muted)] hover:text-[var(--pc-text)]"
+            }`}
+          >
+            {t.panel.insights}
           </button>
         </div>
 
@@ -312,6 +328,7 @@ export function BottomPanel() {
             />
           )}
           {bottomPanelTab === "problems" && <ProblemsView />}
+          {bottomPanelTab === "insights" && <InsightsView />}
         </Suspense>
       </div>
     </section>

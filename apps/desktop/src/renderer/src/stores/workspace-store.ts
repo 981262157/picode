@@ -41,7 +41,7 @@ interface WorkspaceState {
   pendingReveal: EditorRevealTarget | null;
   explorerVisible: boolean;
   bottomPanelVisible: boolean;
-  bottomPanelTab: "terminal" | "problems";
+  bottomPanelTab: "terminal" | "problems" | "insights";
   bottomPanelHeight: number;
   errorMessage: string | null;
 
@@ -63,7 +63,7 @@ interface WorkspaceState {
   ) => void;
   toggleExplorer: () => void;
   toggleBottomPanel: () => void;
-  setBottomPanelTab: (tab: "terminal" | "problems") => void;
+  setBottomPanelTab: (tab: "terminal" | "problems" | "insights") => void;
   setBottomPanelHeight: (height: number) => void;
   saveTab: (relPath?: string) => Promise<void>;
   saveAllTabs: () => Promise<void>;

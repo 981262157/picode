@@ -8,6 +8,7 @@ import { useI18n } from "./i18n";
 import { useChangeSetStore } from "./stores/changeset-store";
 import { useChatStore } from "./stores/chat-store";
 import { useDiagnosticsStore } from "./stores/diagnostics-store";
+import { useInsightsStore } from "./stores/insights-store";
 import { usePreviewStore } from "./stores/preview-store";
 import { useRunStore } from "./stores/run-store";
 import { useSettingsStore } from "./stores/settings-store";
@@ -55,6 +56,8 @@ export function App() {
   const handleChangeSetUpdated = useChangeSetStore((s) => s.handleChangeSetUpdated);
   const hydratePreview = usePreviewStore((s) => s.hydrate);
   const handlePreviewUpdated = usePreviewStore((s) => s.handleStateUpdated);
+  const hydrateInsights = useInsightsStore((s) => s.hydrate);
+  const handleInsightsUpdated = useInsightsStore((s) => s.handleUpdated);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +69,7 @@ export function App() {
     void hydrateDiagnostics();
     void hydrateChangeSet();
     void hydratePreview();
+    void hydrateInsights();
 
     window.picodeBridge
       .getRuntimeInfo()
@@ -113,6 +117,10 @@ export function App() {
       handlePreviewUpdated(snapshot);
     });
 
+    const unsubInsights = window.picodeBridge.onTelemetryUpdated((summary) => {
+      handleInsightsUpdated(summary);
+    });
+
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (e.key === "F5" && !e.altKey) {
@@ -158,6 +166,7 @@ export function App() {
       unsubDiagnostics();
       unsubChangeSet();
       unsubPreview();
+      unsubInsights();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
   }, [
@@ -165,6 +174,7 @@ export function App() {
     handleBuilderStateUpdated,
     handleChangeSetUpdated,
     handleDiagnosticsUpdated,
+    handleInsightsUpdated,
     handlePreviewUpdated,
     handleWatchEvent,
     hydrateAgentState,
@@ -172,6 +182,7 @@ export function App() {
     hydrateChangeSet,
     hydrateCurrentWorkspace,
     hydrateDiagnostics,
+    hydrateInsights,
     hydratePreview,
     hydrateSettings,
   ]);

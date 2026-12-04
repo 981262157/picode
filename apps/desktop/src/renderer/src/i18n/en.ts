@@ -76,6 +76,7 @@ export const enMessages = {
   panel: {
     terminal: "Terminal",
     problems: "Problems",
+    insights: "Insights",
     clear: "Clear Terminal",
     restart: "Restart Shell",
     kill: "Kill Terminal",
@@ -318,6 +319,18 @@ export const enMessages = {
     fixWithAi: "Fix with AI",
     clearLogs: "Clear preview logs",
     noLogs: "No runtime console errors or logs captured yet.",
+  },
+  insights: {
+    runsKpi: "Runs",
+    latencyKpi: "Avg TTFT / Turn",
+    tokensKpi: "Tokens / Cost",
+    toolsKpi: "Tool Success",
+    acceptanceKpi: "Diff Acceptance",
+    refresh: "Refresh Insights",
+    clear: "Clear Trace History",
+    empty: "No trace runs recorded yet.",
+    noPrompt: "(Empty prompt)",
+    selectRunHint: "Select a run on the left to inspect its latency waterfall.",
   },
 } as const;
 

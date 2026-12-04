@@ -317,7 +317,9 @@ export function registerIpcHandlers(
       rawPayload,
       "ChangeSetFileActionRequest",
     );
-    return checkpointStore.acceptFile(req.relPath, req.checkpointId);
+    const result = checkpointStore.acceptFile(req.relPath, req.checkpointId);
+    runtimeBridge.recordOutcome("changeset_accept", 1);
+    return result;
   });
 
   ipcMain.handle(IPC_CHANNELS.CHANGESET_REJECT_FILE, (_event, rawPayload: unknown) => {
@@ -330,14 +332,21 @@ export function registerIpcHandlers(
     for (const mutatedPath of [...result.restoredPaths, ...result.deletedPaths]) {
       diagnosticsService.notifyFilesystemMutation(mutatedPath);
     }
+    runtimeBridge.recordOutcome("changeset_reject", 1);
     return result;
   });
 
   ipcMain.handle(IPC_CHANNELS.CHANGESET_ACCEPT_ALL, () => {
-    return checkpointStore.acceptAll();
+    const beforePending = checkpointStore.getSnapshot().pendingCount;
+    const result = checkpointStore.acceptAll();
+    if (beforePending > 0) {
+      runtimeBridge.recordOutcome("changeset_accept", beforePending);
+    }
+    return result;
   });
 
   ipcMain.handle(IPC_CHANNELS.CHANGESET_ROLLBACK, (_event, rawPayload: unknown) => {
+    const beforePending = checkpointStore.getSnapshot().pendingCount;
     const req = parseSchema(
       RollbackCheckpointRequestSchema,
       rawPayload ?? {},
@@ -346,6 +355,9 @@ export function registerIpcHandlers(
     const result = checkpointStore.rollbackCheckpoint(req.checkpointId);
     for (const mutatedPath of [...result.restoredPaths, ...result.deletedPaths]) {
       diagnosticsService.notifyFilesystemMutation(mutatedPath);
+    }
+    if (beforePending > 0) {
+      runtimeBridge.recordOutcome("changeset_reject", beforePending);
     }
     return result;
   });
@@ -479,5 +491,13 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.PREVIEW_CLEAR_LOGS, () => {
     return previewService.clearLogs();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TELEMETRY_GET_INSIGHTS, () => {
+    return runtimeBridge.getTelemetryInsights();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TELEMETRY_CLEAR, () => {
+    return runtimeBridge.clearTelemetryTraces();
   });
 }

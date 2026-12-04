@@ -1,9 +1,12 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   BuilderOrchestrator,
   listWorkspaceContextMentions,
   McpConfigService,
   PiSessionHost,
+  TelemetryStore,
+  type TraceOutcomeKind,
 } from "@picode/agent-runtime";
 import {
   type AgentPromptRequest,
@@ -14,6 +17,7 @@ import {
   type DeleteMcpServerRequest,
   type InlineEditRequest,
   type InlineEditResponse,
+  type InsightsSummary,
   isSameNormalizedPath,
   type ListContextMentionsResponse,
   type McpStateSnapshot,
@@ -34,6 +38,7 @@ export interface DesktopRuntimeBridgeOptions {
   initialCwd?: string;
   onEvent?: (event: AgentStreamEvent) => void;
   onBuilderStateUpdated?: (snapshot: BuilderStateSnapshot) => void;
+  onTelemetryUpdated?: (summary: InsightsSummary) => void;
 }
 
 /**
@@ -46,8 +51,10 @@ export class DesktopRuntimeBridge {
   private readonly diagnosticsService: DesktopDiagnosticsService;
   private readonly onEvent?: (event: AgentStreamEvent) => void;
   private readonly onBuilderStateUpdated?: (snapshot: BuilderStateSnapshot) => void;
+  private readonly onTelemetryUpdated?: (summary: InsightsSummary) => void;
   private currentCwd: string;
   private hostPromise: Promise<PiSessionHost> | null = null;
+  private telemetryPromise: Promise<TelemetryStore> | null = null;
   private builderOrchestrator: BuilderOrchestrator | null = null;
   private disposed = false;
 
@@ -58,6 +65,36 @@ export class DesktopRuntimeBridge {
     this.currentCwd = options.initialCwd ?? homedir();
     this.onEvent = options.onEvent;
     this.onBuilderStateUpdated = options.onBuilderStateUpdated;
+    this.onTelemetryUpdated = options.onTelemetryUpdated;
+  }
+
+  private async ensureTelemetryStore(): Promise<TelemetryStore> {
+    if (this.disposed) {
+      throw new Error("Runtime bridge has been disposed");
+    }
+    if (!this.telemetryPromise) {
+      this.telemetryPromise = (async () => {
+        const credentialsStore = await this.credentialsStorePromise;
+        return TelemetryStore.create({
+          dbPath: join(credentialsStore.getAgentDir(), "telemetry", "traces.sqlite"),
+          getExtraSecrets: () => {
+            const secrets: string[] = [];
+            for (const [k, v] of Object.entries(process.env)) {
+              if (v && v.length >= 10 && /(_KEY|_TOKEN|_SECRET|PASSWORD)/i.test(k)) {
+                secrets.push(v);
+              }
+            }
+            return secrets;
+          },
+          onSummaryUpdated: (summary) => {
+            if (!this.disposed) {
+              this.onTelemetryUpdated?.(summary);
+            }
+          },
+        });
+      })();
+    }
+    return this.telemetryPromise;
   }
 
   private async ensureHost(): Promise<PiSessionHost> {
@@ -66,11 +103,15 @@ export class DesktopRuntimeBridge {
     }
     if (!this.hostPromise) {
       this.hostPromise = (async () => {
-        const credentialsStore = await this.credentialsStorePromise;
+        const [credentialsStore, telemetryStore] = await Promise.all([
+          this.credentialsStorePromise,
+          this.ensureTelemetryStore(),
+        ]);
         return PiSessionHost.create({
           settingsService: credentialsStore.getService(),
           agentDir: credentialsStore.getAgentDir(),
           cwd: this.currentCwd,
+          telemetryStore,
           onEvent: this.onEvent,
           onRunStarting: ({ sessionId, promptText }) => {
             this.checkpointStore.beginRun(sessionId, promptText);
@@ -177,10 +218,14 @@ export class DesktopRuntimeBridge {
     if (this.builderOrchestrator) {
       return this.builderOrchestrator;
     }
-    const host = await this.ensureHost();
+    const [host, telemetryStore] = await Promise.all([
+      this.ensureHost(),
+      this.ensureTelemetryStore(),
+    ]);
     if (!this.builderOrchestrator) {
       this.builderOrchestrator = new BuilderOrchestrator({
         host,
+        telemetryStore,
         runDiagnostics: async (targetFiles) => {
           const snapshot = await this.diagnosticsService.runChecks({});
           if (!targetFiles || targetFiles.length === 0) {
@@ -291,14 +336,37 @@ export class DesktopRuntimeBridge {
     return mcpService.getSnapshot(this.currentCwd);
   }
 
+  async getTelemetryInsights(): Promise<InsightsSummary> {
+    const store = await this.ensureTelemetryStore();
+    return store.getSummary();
+  }
+
+  async clearTelemetryTraces(): Promise<InsightsSummary> {
+    const store = await this.ensureTelemetryStore();
+    return store.clearAll();
+  }
+
+  recordOutcome(kind: TraceOutcomeKind, count = 1): void {
+    if (count <= 0 || this.disposed) return;
+    void this.ensureTelemetryStore()
+      .then((store) => store.recordOutcome(kind, count))
+      .catch(() => undefined);
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
     await this.builderOrchestrator?.stop().catch(() => undefined);
-    if (!this.hostPromise) return;
-    const host = await this.hostPromise.catch(() => null);
-    this.hostPromise = null;
-    if (host) {
-      await host.dispose();
+    if (this.hostPromise) {
+      const host = await this.hostPromise.catch(() => null);
+      this.hostPromise = null;
+      if (host) {
+        await host.dispose();
+      }
+    }
+    if (this.telemetryPromise) {
+      const store = await this.telemetryPromise.catch(() => null);
+      this.telemetryPromise = null;
+      store?.dispose();
     }
   }
 }

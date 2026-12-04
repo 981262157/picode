@@ -77,6 +77,7 @@ export const zhCnMessages: AppMessages = {
   panel: {
     terminal: "终端",
     problems: "问题",
+    insights: "效能洞察",
     clear: "清空终端",
     restart: "重启 Shell",
     kill: "关闭终端",
@@ -311,5 +312,17 @@ export const zhCnMessages: AppMessages = {
     fixWithAi: "让 AI 修复",
     clearLogs: "清空预览日志",
     noLogs: "暂未捕获到前端控制台报错或日志。",
+  },
+  insights: {
+    runsKpi: "执行次数",
+    latencyKpi: "平均首字 / 总耗时",
+    tokensKpi: "Token / 费用",
+    toolsKpi: "工具成功率",
+    acceptanceKpi: "变更采纳率",
+    refresh: "刷新统计",
+    clear: "清空追踪记录",
+    empty: "暂无 Agent 执行追踪记录。",
+    noPrompt: "(空提示词)",
+    selectRunHint: "在左侧选择一次执行记录，查看工具调用耗时瀑布图。",
   },
 };

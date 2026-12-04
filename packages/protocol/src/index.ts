@@ -221,6 +221,22 @@ export {
   UpdateSettingsRequestSchema,
 } from "./settings.js";
 export {
+  type InsightsSummary,
+  InsightsSummarySchema,
+  type TraceRunMode,
+  TraceRunModeSchema,
+  type TraceRunRecord,
+  TraceRunRecordSchema,
+  type TraceRunStatus,
+  TraceRunStatusSchema,
+  type TraceSpanKind,
+  TraceSpanKindSchema,
+  type TraceSpanRecord,
+  TraceSpanRecordSchema,
+  type TraceSpanStatus,
+  TraceSpanStatusSchema,
+} from "./telemetry.js";
+export {
   type CreateTerminalRequest,
   CreateTerminalRequestSchema,
   type KillTerminalRequest,

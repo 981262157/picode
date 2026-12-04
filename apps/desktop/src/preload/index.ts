@@ -17,6 +17,7 @@ import {
   type GetRunOptionsResponse,
   type InlineEditRequest,
   type InlineEditResponse,
+  type InsightsSummary,
   IPC_CHANNELS,
   type KillTerminalRequest,
   type ListContextMentionsResponse,
@@ -230,6 +231,12 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_CLEAR_LOGS),
   onPreviewStateUpdated: (listener: (snapshot: PreviewStateSnapshot) => void): (() => void) =>
     subscribeEvent(IPC_CHANNELS.PREVIEW_STATE_UPDATED, listener),
+  getTelemetryInsights: (): Promise<InsightsSummary> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TELEMETRY_GET_INSIGHTS),
+  clearTelemetryTraces: (): Promise<InsightsSummary> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TELEMETRY_CLEAR),
+  onTelemetryUpdated: (listener: (summary: InsightsSummary) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.TELEMETRY_UPDATED, listener),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

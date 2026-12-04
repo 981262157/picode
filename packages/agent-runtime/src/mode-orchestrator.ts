@@ -7,6 +7,7 @@ import {
   type StartBuilderTaskRequest,
 } from "@picode/protocol";
 import type { PiSessionHost } from "./session-host.js";
+import type { TelemetryStore } from "./telemetry.js";
 
 const DEFAULT_MAX_SELF_HEAL_ITERATIONS = 4;
 
@@ -15,6 +16,7 @@ export interface BuilderOrchestratorOptions {
   runDiagnostics: (targetFiles?: readonly string[]) => Promise<DiagnosticItem[]>;
   getModifiedFiles?: () => readonly string[];
   onStateChange?: (snapshot: BuilderStateSnapshot) => void;
+  telemetryStore?: TelemetryStore;
 }
 
 /**
@@ -63,6 +65,7 @@ export class BuilderOrchestrator {
   private readonly runDiagnostics: BuilderOrchestratorOptions["runDiagnostics"];
   private readonly getModifiedFiles?: BuilderOrchestratorOptions["getModifiedFiles"];
   private readonly onStateChange?: (snapshot: BuilderStateSnapshot) => void;
+  private readonly telemetryStore?: TelemetryStore;
 
   private state: BuilderStateSnapshot = {
     taskId: null,
@@ -84,6 +87,7 @@ export class BuilderOrchestrator {
     this.runDiagnostics = options.runDiagnostics;
     this.getModifiedFiles = options.getModifiedFiles;
     this.onStateChange = options.onStateChange;
+    this.telemetryStore = options.telemetryStore;
   }
 
   getSnapshot(): BuilderStateSnapshot {
@@ -193,6 +197,7 @@ export class BuilderOrchestrator {
       }
     });
 
+    this.host.setTelemetryMode("builder");
     try {
       const builderPrompt = [
         "[Pi-Code Builder / SOLO Mode]",
@@ -260,6 +265,9 @@ export class BuilderOrchestrator {
 
         const errors = diagnostics.filter((item) => item.severity === "error");
         if (errors.length === 0) {
+          if (round > 1) {
+            this.telemetryStore?.recordOutcome("builder_heal_success", 1);
+          }
           this.publish({
             active: false,
             status: "completed",
@@ -300,6 +308,7 @@ export class BuilderOrchestrator {
         }
 
         const nextRound = round + 1;
+        this.telemetryStore?.recordOutcome("builder_heal_attempt", 1);
         this.publish({
           status: "healing",
           iteration: nextRound,
@@ -339,6 +348,7 @@ export class BuilderOrchestrator {
       }
       return this.getSnapshot();
     } finally {
+      this.host.setTelemetryMode("chat");
       unsubEvents();
     }
   }
