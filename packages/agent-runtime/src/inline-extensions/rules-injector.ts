@@ -7,6 +7,7 @@ import type {
   InlineExtension,
 } from "@earendil-works/pi-coding-agent";
 import {
+  collectWorkspaceFiles,
   extractContextMentions,
   loadProjectRules,
   packContext,
@@ -14,7 +15,11 @@ import {
   searchRelevantSnippets,
   selectRulesForContext,
 } from "@picode/context-engine";
-import { type ContextPackResult, normalizePathSlashes } from "@picode/protocol";
+import {
+  type ContextPackResult,
+  type ListContextMentionsResponse,
+  normalizePathSlashes,
+} from "@picode/protocol";
 import { isAllowedWorkspacePath } from "./safety-guard.js";
 
 const MAX_EXPLICIT_FILE_BYTES = 64 * 1024;
@@ -46,6 +51,32 @@ function readSafeWorkspaceFile(workspaceRoot: string, rawRelPath: string): strin
   } catch {
     return null;
   }
+}
+
+/**
+ * Return workspace file paths, rules metadata, and current problem count for composer `@` autocomplete.
+ */
+export function listWorkspaceContextMentions(options: {
+  workspaceRoot: string;
+  agentDir?: string;
+  problemCount?: number;
+  maxFiles?: number;
+}): ListContextMentionsResponse {
+  const files = collectWorkspaceFiles(options.workspaceRoot, options.maxFiles ?? 250);
+  const rules = loadProjectRules({
+    workspaceRoot: options.workspaceRoot,
+    agentDir: options.agentDir,
+  }).map((r) => ({
+    name: r.name,
+    description: r.description,
+    mode: r.mode,
+  }));
+
+  return {
+    files,
+    rules,
+    problemCount: options.problemCount ?? 0,
+  };
 }
 
 /**

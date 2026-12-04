@@ -36,6 +36,8 @@ interface WorkspaceState {
   tabsByPath: Record<string, EditorTabState>;
   activeTabPath: string | null;
   cursorPos: { line: number; column: number };
+  activeSelectionText: string | null;
+  activeSelectionRange: { relPath: string; startLine: number; endLine: number } | null;
   pendingReveal: EditorRevealTarget | null;
   explorerVisible: boolean;
   bottomPanelVisible: boolean;
@@ -55,6 +57,10 @@ interface WorkspaceState {
   closeTab: (relPath: string, options?: { force?: boolean }) => boolean;
   updateTabDraft: (relPath: string, content: string) => void;
   setCursorPos: (line: number, column: number) => void;
+  setActiveSelection: (
+    text: string | null,
+    range?: { relPath: string; startLine: number; endLine: number } | null,
+  ) => void;
   toggleExplorer: () => void;
   toggleBottomPanel: () => void;
   setBottomPanelTab: (tab: "terminal" | "problems") => void;
@@ -118,6 +124,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   activeTabPath: null,
   cursorPos: { line: 1, column: 1 },
   pendingReveal: null,
+  activeSelectionText: null,
+  activeSelectionRange: null,
   explorerVisible: true,
   bottomPanelVisible: true,
   bottomPanelTab: "terminal",
@@ -127,6 +135,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   clearError: () => set({ errorMessage: null }),
   clearPendingReveal: () => set({ pendingReveal: null }),
   setCursorPos: (line: number, column: number) => set({ cursorPos: { line, column } }),
+  setActiveSelection: (text, range = null) =>
+    set({ activeSelectionText: text, activeSelectionRange: range }),
   toggleExplorer: () => set((state) => ({ explorerVisible: !state.explorerVisible })),
   toggleBottomPanel: () => set((state) => ({ bottomPanelVisible: !state.bottomPanelVisible })),
   setBottomPanelTab: (tab) => set({ bottomPanelTab: tab, bottomPanelVisible: true }),

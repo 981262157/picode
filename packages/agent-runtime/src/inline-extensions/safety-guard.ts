@@ -8,6 +8,7 @@ import {
   isWriteToolResult,
   type ToolCallEvent,
   type ToolCallEventResult,
+  type ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
 import {
   type AgentPermissionMode,
@@ -47,6 +48,10 @@ export interface SafetyGuardOptions {
   onBeforeFileMutation?: (event: FileMutationHookEvent) => void | Promise<void>;
   /** Callback invoked after a write/edit tool finishes executing. */
   onAfterFileMutation?: (event: FileMutationResultHookEvent) => void | Promise<void>;
+  /** Optional diagnostics lookup attached directly to write/edit tool results for AI self-healing. */
+  getAfterMutationDiagnostics?: (
+    relPath: string,
+  ) => Promise<string | undefined> | string | undefined;
 }
 
 const PROTECTED_SEGMENTS = new Set([".git", ".env"]);
@@ -308,7 +313,7 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
         return undefined;
       });
 
-      pi.on("tool_result", async (event): Promise<undefined> => {
+      pi.on("tool_result", async (event): Promise<ToolResultEventResult | undefined> => {
         if (!isWriteToolResult(event) && !isEditToolResult(event)) {
           return undefined;
         }
@@ -334,6 +339,21 @@ export function createSafetyGuardExtension(options: SafetyGuardOptions): InlineE
             relPath,
             isError: event.isError,
           });
+
+          if (!event.isError && options.getAfterMutationDiagnostics) {
+            const diagText = await options.getAfterMutationDiagnostics(relPath);
+            if (diagText?.trim()) {
+              return {
+                content: [
+                  ...event.content,
+                  {
+                    type: "text",
+                    text: `\n\n[LSP Diagnostics after ${event.toolName} on ${relPath}]\n${diagText.trim()}`,
+                  },
+                ],
+              };
+            }
+          }
         }
 
         return undefined;

@@ -43,7 +43,9 @@ export function App() {
 
   const chatVisible = useChatStore((s) => s.panelVisible);
   const hydrateAgentState = useChatStore((s) => s.hydrateAgentState);
+  const hydrateBuilderState = useChatStore((s) => s.hydrateBuilderState);
   const handleAgentEvent = useChatStore((s) => s.handleAgentEvent);
+  const handleBuilderStateUpdated = useChatStore((s) => s.handleBuilderStateUpdated);
 
   const hydrateDiagnostics = useDiagnosticsStore((s) => s.hydrateDiagnostics);
   const handleDiagnosticsUpdated = useDiagnosticsStore((s) => s.handleDiagnosticsUpdated);
@@ -57,6 +59,7 @@ export function App() {
     void hydrateCurrentWorkspace();
     void hydrateSettings();
     void hydrateAgentState();
+    void hydrateBuilderState();
     void hydrateDiagnostics();
     void hydrateChangeSet();
 
@@ -88,6 +91,10 @@ export function App() {
 
     const unsubAgent = window.picodeBridge.onAgentEvent((event) => {
       handleAgentEvent(event);
+    });
+
+    const unsubBuilder = window.picodeBridge.onBuilderStateUpdated((snapshot) => {
+      handleBuilderStateUpdated(snapshot);
     });
 
     const unsubDiagnostics = window.picodeBridge.onDiagnosticsUpdated((snapshot) => {
@@ -139,16 +146,19 @@ export function App() {
       unsubTermData();
       unsubTermExit();
       unsubAgent();
+      unsubBuilder();
       unsubDiagnostics();
       unsubChangeSet();
       window.removeEventListener("keydown", handleGlobalShortcuts);
     };
   }, [
     handleAgentEvent,
+    handleBuilderStateUpdated,
     handleChangeSetUpdated,
     handleDiagnosticsUpdated,
     handleWatchEvent,
     hydrateAgentState,
+    hydrateBuilderState,
     hydrateChangeSet,
     hydrateCurrentWorkspace,
     hydrateDiagnostics,

@@ -217,6 +217,11 @@ export const enMessages = {
       "Preference saved; active when a reasoning-capable model is selected.",
     thinkingClampedHint: (level: string) => `Current model caps thinking level at "${level}".`,
     readyModelsSection: "Ready Models",
+    mentionTitle: "Context Mentions (@)",
+    mentionProblemsLabel: "@problems",
+    mentionProblemsDesc: (count: number) => `${count} workspace diagnostics`,
+    mentionSelectionLabel: "@selection",
+    mentionSelectionDesc: "Attach current editor selection",
     unconfiguredProvidersSection: "Configure API Key to Unlock",
     addKeyAction: "Add Key",
     noConfiguredModelsHint:
@@ -263,6 +268,19 @@ export const enMessages = {
     exitedBanner: (code: number) => `Run exited with code ${code}`,
     clearOutput: "Clear Run Output",
     rerun: "Rerun",
+  },
+  builder: {
+    title: "SOLO Task Plan",
+    modeChat: "Chat",
+    modeSolo: "SOLO",
+    inputPlaceholder: "Describe feature or fix for autonomous Builder + LSP self-heal...",
+    statusPlanning: "Planning",
+    statusExecuting: "Executing",
+    statusVerifying: "Verifying LSP",
+    statusHealing: (round: number, max: number) => `Self-Healing (${round}/${max})`,
+    statusCompleted: "Verified (0 errors)",
+    statusStopped: "Stopped",
+    statusFailed: "Circuit-Breaker Stopped",
   },
 } as const;
 

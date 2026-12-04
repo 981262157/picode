@@ -47,6 +47,10 @@ export interface PiSessionHostOptions {
   getOpenFiles?: () => readonly string[];
   /** Dynamic getter for formatted active workspace diagnostics (`@problems`). */
   getProblemsSummary?: () => string | undefined;
+  /** Optional diagnostics lookup attached immediately after write/edit tool calls. */
+  getAfterMutationDiagnostics?: (
+    relPath: string,
+  ) => Promise<string | undefined> | string | undefined;
   /** Dynamic getter for extra compaction anchors (pending ChangeSet files, active targets). */
   getWorkspaceAnchors?: () => readonly string[];
 }
@@ -114,7 +118,9 @@ export class PiSessionHost {
   private readonly onRunStarting?: PiSessionHostOptions["onRunStarting"];
   private readonly getOpenFiles?: PiSessionHostOptions["getOpenFiles"];
   private readonly getProblemsSummary?: PiSessionHostOptions["getProblemsSummary"];
+  private readonly getAfterMutationDiagnostics?: PiSessionHostOptions["getAfterMutationDiagnostics"];
   private readonly getWorkspaceAnchors?: PiSessionHostOptions["getWorkspaceAnchors"];
+  private readonly eventListeners = new Set<(event: AgentStreamEvent) => void>();
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
 
   private runtime: AgentSessionRuntime | null = null;
@@ -138,6 +144,7 @@ export class PiSessionHost {
     this.onRunStarting = options.onRunStarting;
     this.getOpenFiles = options.getOpenFiles;
     this.getProblemsSummary = options.getProblemsSummary;
+    this.getAfterMutationDiagnostics = options.getAfterMutationDiagnostics;
     this.getWorkspaceAnchors = options.getWorkspaceAnchors;
     this.permissionMode = options.settingsService.getPermissionMode();
   }
@@ -148,9 +155,19 @@ export class PiSessionHost {
     return host;
   }
 
+  subscribeEvents(listener: (event: AgentStreamEvent) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  }
+
   private emitEvent(event: AgentStreamEvent): void {
     if (this.disposed) return;
     this.onEvent?.(event);
+    for (const listener of this.eventListeners) {
+      listener(event);
+    }
   }
 
   private flushPendingDeltas(): void {
@@ -278,6 +295,7 @@ export class PiSessionHost {
                 const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
                 await this.onAfterFileMutation?.({ ...ev, sessionId });
               },
+              getAfterMutationDiagnostics: (relPath) => this.getAfterMutationDiagnostics?.(relPath),
               onBlocked: (blocked) => {
                 const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
                 this.flushPendingDeltas();
@@ -633,6 +651,14 @@ export class PiSessionHost {
     }
 
     return response;
+  }
+
+  async sendPromptAndWait(req: AgentPromptRequest): Promise<AgentPromptResponse> {
+    const res = await this.sendPrompt(req);
+    if (this.activeRunPromise) {
+      await this.activeRunPromise;
+    }
+    return res;
   }
 
   async abort(): Promise<void> {

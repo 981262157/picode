@@ -25,6 +25,22 @@ export {
   UpdateAgentConfigRequestSchema,
 } from "./agent.js";
 export {
+  type BuilderPlanStep,
+  BuilderPlanStepSchema,
+  type BuilderPlanStepStatus,
+  BuilderPlanStepStatusSchema,
+  type BuilderStateSnapshot,
+  BuilderStateSnapshotSchema,
+  type BuilderTaskStatus,
+  BuilderTaskStatusSchema,
+  type ListContextMentionsResponse,
+  ListContextMentionsResponseSchema,
+  type MentionRuleItem,
+  MentionRuleItemSchema,
+  type StartBuilderTaskRequest,
+  StartBuilderTaskRequestSchema,
+} from "./builder.js";
+export {
   type ChangeKind,
   ChangeKindSchema,
   type ChangeSetFileActionRequest,

@@ -3,6 +3,7 @@ import {
   AgentPromptRequestSchema,
   AgentStateSnapshotSchema,
   AgentStreamEventSchema,
+  BuilderStateSnapshotSchema,
   ChangeSetMutationResultSchema,
   ChangeSetSnapshotSchema,
   ContextPackResultSchema,
@@ -15,6 +16,7 @@ import {
   GetRunOptionsResponseSchema,
   IndexedSymbolSchema,
   isSameNormalizedPath,
+  ListContextMentionsResponseSchema,
   ListDirResponseSchema,
   LspCompletionResultSchema,
   LspDefinitionResultSchema,
@@ -33,6 +35,7 @@ import {
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
   SettingsStateSchema,
+  StartBuilderTaskRequestSchema,
   StartRunRequestSchema,
   StartRunResponseSchema,
   TerminalDataEventSchema,
@@ -490,6 +493,38 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         budgetTokens: 4000,
         systemPromptAddon: "Follow TypeBox schema rules.",
         userContextPrefix: "",
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates Builder/SOLO state and context mention schemas", () => {
+    expect(
+      validateSchema(BuilderStateSnapshotSchema, {
+        taskId: "builder-1",
+        active: true,
+        goal: "Build feature with LSP self-heal",
+        status: "healing",
+        iteration: 2,
+        maxIterations: 4,
+        modifiedFiles: ["src/widget.ts"],
+        remainingErrorCount: 1,
+        planSteps: [
+          { id: "s1", title: "Create widget.ts", status: "done" },
+          { id: "s2", title: "Fix TS type error", status: "in_progress" },
+        ],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(StartBuilderTaskRequestSchema, {
+        prompt: "Add validator helper",
+        maxIterations: 4,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(ListContextMentionsResponseSchema, {
+        files: ["src/index.ts"],
+        rules: [{ name: "electron-ipc", description: "IPC rules", mode: "glob" }],
+        problemCount: 2,
       }).ok,
     ).toBe(true);
   });

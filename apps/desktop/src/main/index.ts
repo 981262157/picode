@@ -150,7 +150,98 @@ async function runSmokeVerification(
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
-        if (body.includes("call_s24_write_1")) {
+        if (body.includes("call_s32_heal")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s32-final",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Fixed doubleVal type mismatch!" },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Builder Auto Self-Heal Round 2")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s32-heal",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: "call_s32_heal",
+                        type: "function",
+                        function: {
+                          name: "write",
+                          arguments: JSON.stringify({
+                            path: "solo-math.ts",
+                            content:
+                              "export function doubleVal(n: number): number { return n * 2; }\n",
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("call_s32_broken")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s32-mid",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Wrote initial solo-math implementation." },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Slice 3.2 Builder SOLO")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s32-start",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    content: "<plan>\n1. Create solo-math.ts\n2. Verify types cleanly\n</plan>",
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: "call_s32_broken",
+                        type: "function",
+                        function: {
+                          name: "write",
+                          arguments: JSON.stringify({
+                            path: "solo-math.ts",
+                            content:
+                              'export function doubleVal(n: number): number { return "broken"; }\n',
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("call_s24_write_1")) {
           res.write(
             `data: ${JSON.stringify({
               id: "chatcmpl-s24-final",
@@ -1185,6 +1276,59 @@ async function runSmokeVerification(
       })()
     `);
 
+    const builderSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 14000;
+        document.querySelector('[data-testid="chat-new-btn"]')?.click();
+        await new Promise((r) => setTimeout(r, 120));
+
+        const inputEl = document.querySelector('[data-testid="chat-input"]');
+        if (inputEl instanceof HTMLTextAreaElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+          setter?.call(inputEl, "Check @");
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        while (!document.querySelector('[data-testid="chat-mention-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawMentionPopover = Boolean(document.querySelector('[data-testid="chat-mention-popover"]'));
+        document.querySelector('[data-testid="mention-option-problems"]')?.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const insertedProblemsMention =
+          inputEl instanceof HTMLTextAreaElement && inputEl.value.includes("@problems");
+
+        document.querySelector('[data-testid="mode-builder-pill"]')?.click();
+        if (inputEl instanceof HTMLTextAreaElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+          setter?.call(inputEl, "Slice 3.2 Builder SOLO task with @problems");
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await new Promise((r) => setTimeout(r, 60));
+        document.querySelector('[data-testid="chat-send-btn"]')?.click();
+
+        while (
+          document.querySelector('[data-testid="builder-plan-card"]')?.getAttribute("data-status") !== "completed" &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        const card = document.querySelector('[data-testid="builder-plan-card"]');
+        const builderCompleted = card?.getAttribute("data-status") === "completed";
+        const builderCardText = card?.textContent ?? "";
+
+        document.querySelector('[data-testid="changeset-accept-all-btn"]')?.click();
+        document.querySelector('[data-testid="mode-chat-pill"]')?.click();
+
+        return {
+          sawMentionPopover,
+          insertedProblemsMention,
+          builderCompleted,
+          builderCardText,
+        };
+      })()
+    `);
+    const healedFileDisk = readFileSync(join(smokeWorkspace, "solo-math.ts"), "utf8");
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1210,6 +1354,10 @@ async function runSmokeVerification(
           ...runnerSmoke,
         },
         composerSmoke,
+        builderSmoke: {
+          ...builderSmoke,
+          healedFileDisk,
+        },
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -1292,6 +1440,10 @@ async function runSmokeVerification(
       composerSmoke.thinkingSwitchedHigh &&
       composerSmoke.hasConfiguredModels &&
       composerSmoke.modelPopoverClosedAfterPick &&
+      builderSmoke.sawMentionPopover &&
+      builderSmoke.insertedProblemsMention &&
+      builderSmoke.builderCompleted &&
+      healedFileDisk.includes("return n * 2") &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&
@@ -1417,6 +1569,13 @@ app.whenReady().then(async () => {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send(IPC_CHANNELS.AGENT_STREAM_EVENT, event);
+        }
+      }
+    },
+    onBuilderStateUpdated: (snapshot) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.BUILDER_STATE_UPDATED, snapshot);
         }
       }
     },

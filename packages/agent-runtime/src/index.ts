@@ -6,6 +6,7 @@ export {
 export {
   buildContextBundleForTurn,
   createRulesInjectorExtension,
+  listWorkspaceContextMentions,
   type RulesInjectorOptions,
 } from "./inline-extensions/rules-injector.js";
 export {
@@ -21,6 +22,11 @@ export {
   createToolGuardExtension,
   type ToolGuardOptions,
 } from "./inline-extensions/tool-guard.js";
+export {
+  BuilderOrchestrator,
+  type BuilderOrchestratorOptions,
+  extractBuilderPlanSteps,
+} from "./mode-orchestrator.js";
 export { createPiSmokeSession, type PiSmokeOptions } from "./pi-smoke.js";
 export { PiSessionHost, type PiSessionHostOptions } from "./session-host.js";
 export {

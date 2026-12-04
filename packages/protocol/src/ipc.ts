@@ -7,6 +7,11 @@ import type {
   UpdateAgentConfigRequest,
 } from "./agent.js";
 import type {
+  BuilderStateSnapshot,
+  ListContextMentionsResponse,
+  StartBuilderTaskRequest,
+} from "./builder.js";
+import type {
   ChangeSetFileActionRequest,
   ChangeSetMutationResult,
   ChangeSetSnapshot,
@@ -110,6 +115,11 @@ export const IPC_CHANNELS = {
   LSP_COMPLETION: "picode:lsp:completion",
   RUNNER_GET_OPTIONS: "picode:runner:getOptions",
   RUNNER_START: "picode:runner:start",
+  BUILDER_GET_STATE: "picode:builder:getState",
+  BUILDER_START: "picode:builder:start",
+  BUILDER_STOP: "picode:builder:stop",
+  BUILDER_STATE_UPDATED: "picode:builder:stateUpdated",
+  CONTEXT_LIST_MENTIONS: "picode:context:listMentions",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -195,6 +205,11 @@ export interface PicodeBridge {
   lspCompletion: (req: LspCompletionRequest) => Promise<LspCompletionResult>;
   getRunOptions: () => Promise<GetRunOptionsResponse>;
   startRun: (req: StartRunRequest) => Promise<StartRunResponse>;
+  getBuilderState: () => Promise<BuilderStateSnapshot>;
+  startBuilderTask: (req: StartBuilderTaskRequest) => Promise<BuilderStateSnapshot>;
+  stopBuilderTask: () => Promise<BuilderStateSnapshot>;
+  onBuilderStateUpdated: (listener: (snapshot: BuilderStateSnapshot) => void) => () => void;
+  listContextMentions: () => Promise<ListContextMentionsResponse>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

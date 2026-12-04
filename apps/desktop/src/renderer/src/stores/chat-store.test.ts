@@ -70,6 +70,39 @@ describe("useChatStore (Slice 1.5)", () => {
         pendingFollowUp: [],
         contextUsage: null,
       })),
+      getBuilderState: vi.fn(async () => ({
+        taskId: null,
+        active: false,
+        goal: "",
+        status: "idle" as const,
+        iteration: 0,
+        maxIterations: 4,
+        modifiedFiles: [],
+        remainingErrorCount: 0,
+        planSteps: [],
+      })),
+      startBuilderTask: vi.fn(async (req) => ({
+        taskId: "b-1",
+        active: true,
+        goal: req.prompt,
+        status: "planning" as const,
+        iteration: 1,
+        maxIterations: 4,
+        modifiedFiles: [],
+        remainingErrorCount: 0,
+        planSteps: [],
+      })),
+      stopBuilderTask: vi.fn(async () => ({
+        taskId: "b-1",
+        active: false,
+        goal: "fix",
+        status: "stopped" as const,
+        iteration: 1,
+        maxIterations: 4,
+        modifiedFiles: [],
+        remainingErrorCount: 0,
+        planSteps: [],
+      })),
     };
 
     vi.stubGlobal("window", { picodeBridge: mockBridge });
@@ -194,5 +227,11 @@ describe("useChatStore (Slice 1.5)", () => {
     });
     expect(useChatStore.getState().agentState?.permissionMode).toBe("auto");
     expect(useChatStore.getState().agentState?.thinkingLevel).toBe("high");
+
+    useChatStore.getState().setWorkbenchMode("builder");
+    await useChatStore.getState().startBuilderTask("Build feature X");
+    expect(useChatStore.getState().builderState?.status).toBe("planning");
+    await useChatStore.getState().stopBuilderTask();
+    expect(useChatStore.getState().builderState?.status).toBe("stopped");
   });
 });

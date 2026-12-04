@@ -1,12 +1,20 @@
 import { homedir } from "node:os";
-import { PiSessionHost } from "@picode/agent-runtime";
-import type {
-  AgentPromptRequest,
-  AgentPromptResponse,
-  AgentStateSnapshot,
-  AgentStreamEvent,
-  ResolveApprovalRequest,
-  UpdateAgentConfigRequest,
+import {
+  BuilderOrchestrator,
+  listWorkspaceContextMentions,
+  PiSessionHost,
+} from "@picode/agent-runtime";
+import {
+  type AgentPromptRequest,
+  type AgentPromptResponse,
+  type AgentStateSnapshot,
+  type AgentStreamEvent,
+  type BuilderStateSnapshot,
+  isSameNormalizedPath,
+  type ListContextMentionsResponse,
+  type ResolveApprovalRequest,
+  type StartBuilderTaskRequest,
+  type UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import type { CheckpointStore } from "./checkpoint-store.js";
 import type { DesktopCredentialsStore } from "./credentials-store.js";
@@ -18,6 +26,7 @@ export interface DesktopRuntimeBridgeOptions {
   diagnosticsService: DesktopDiagnosticsService;
   initialCwd?: string;
   onEvent?: (event: AgentStreamEvent) => void;
+  onBuilderStateUpdated?: (snapshot: BuilderStateSnapshot) => void;
 }
 
 /**
@@ -29,8 +38,10 @@ export class DesktopRuntimeBridge {
   private readonly checkpointStore: CheckpointStore;
   private readonly diagnosticsService: DesktopDiagnosticsService;
   private readonly onEvent?: (event: AgentStreamEvent) => void;
+  private readonly onBuilderStateUpdated?: (snapshot: BuilderStateSnapshot) => void;
   private currentCwd: string;
   private hostPromise: Promise<PiSessionHost> | null = null;
+  private builderOrchestrator: BuilderOrchestrator | null = null;
   private disposed = false;
 
   constructor(options: DesktopRuntimeBridgeOptions) {
@@ -39,6 +50,7 @@ export class DesktopRuntimeBridge {
     this.diagnosticsService = options.diagnosticsService;
     this.currentCwd = options.initialCwd ?? homedir();
     this.onEvent = options.onEvent;
+    this.onBuilderStateUpdated = options.onBuilderStateUpdated;
   }
 
   private async ensureHost(): Promise<PiSessionHost> {
@@ -64,6 +76,20 @@ export class DesktopRuntimeBridge {
             if (!isError) {
               this.diagnosticsService.notifyFilesystemMutation(relPath);
             }
+          },
+          getAfterMutationDiagnostics: async (relPath) => {
+            const snap = await this.diagnosticsService.runChecks({});
+            const matching = snap.items.filter(
+              (item) => item.severity === "error" && isSameNormalizedPath(item.file, relPath),
+            );
+            if (matching.length === 0) return undefined;
+            return matching
+              .slice(0, 10)
+              .map(
+                (item) =>
+                  `${item.file}:${item.line}:${item.column} [${item.source}] ${item.message}`,
+              )
+              .join("\n");
           },
           getOpenFiles: () => this.diagnosticsService.getOpenRelPaths(),
           getProblemsSummary: () => {
@@ -135,8 +161,80 @@ export class DesktopRuntimeBridge {
     return host.updateConfig(req);
   }
 
+  private async ensureBuilderOrchestrator(): Promise<BuilderOrchestrator> {
+    if (this.builderOrchestrator) {
+      return this.builderOrchestrator;
+    }
+    const host = await this.ensureHost();
+    if (!this.builderOrchestrator) {
+      this.builderOrchestrator = new BuilderOrchestrator({
+        host,
+        runDiagnostics: async (targetFiles) => {
+          const snapshot = await this.diagnosticsService.runChecks({});
+          if (!targetFiles || targetFiles.length === 0) {
+            return snapshot.items;
+          }
+          const matched = snapshot.items.filter((item) =>
+            targetFiles.some((target) => isSameNormalizedPath(item.file, target)),
+          );
+          return matched.length > 0 ? matched : snapshot.items;
+        },
+        getModifiedFiles: () => this.checkpointStore.getSnapshot().files.map((f) => f.relPath),
+        onStateChange: (snapshot) => {
+          if (!this.disposed) {
+            this.onBuilderStateUpdated?.(snapshot);
+          }
+        },
+      });
+    }
+    return this.builderOrchestrator;
+  }
+
+  async getBuilderState(): Promise<BuilderStateSnapshot> {
+    if (this.builderOrchestrator) {
+      return this.builderOrchestrator.getSnapshot();
+    }
+    return {
+      taskId: null,
+      active: false,
+      goal: "",
+      status: "idle",
+      iteration: 0,
+      maxIterations: 4,
+      modifiedFiles: [],
+      remainingErrorCount: 0,
+      planSteps: [],
+    };
+  }
+
+  async startBuilderTask(req: StartBuilderTaskRequest): Promise<BuilderStateSnapshot> {
+    const orchestrator = await this.ensureBuilderOrchestrator();
+    const runPromise = orchestrator.startTask(req);
+    runPromise.catch((err) => {
+      console.error("[builder-orchestrator]", err);
+    });
+    return orchestrator.getSnapshot();
+  }
+
+  async stopBuilderTask(): Promise<BuilderStateSnapshot> {
+    if (this.builderOrchestrator) {
+      return this.builderOrchestrator.stop();
+    }
+    return this.getBuilderState();
+  }
+
+  async listContextMentions(): Promise<ListContextMentionsResponse> {
+    const credentialsStore = await this.credentialsStorePromise;
+    return listWorkspaceContextMentions({
+      workspaceRoot: this.currentCwd,
+      agentDir: credentialsStore.getAgentDir(),
+      problemCount: this.diagnosticsService.getSnapshot().items.length,
+    });
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
+    await this.builderOrchestrator?.stop().catch(() => undefined);
     if (!this.hostPromise) return;
     const host = await this.hostPromise.catch(() => null);
     this.hostPromise = null;

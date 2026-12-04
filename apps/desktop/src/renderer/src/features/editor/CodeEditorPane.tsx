@@ -86,6 +86,25 @@ export function CodeEditorPane() {
       useWorkspaceStore.getState().setCursorPos(e.position.lineNumber, e.position.column);
     });
 
+    const selectionSub = editor.onDidChangeCursorSelection((e) => {
+      const model = editor.getModel();
+      const relPath = attachedPathRef.current;
+      if (!model || !relPath || e.selection.isEmpty()) {
+        useWorkspaceStore.getState().setActiveSelection(null, null);
+        return;
+      }
+      const selected = model.getValueInRange(e.selection);
+      if (!selected.trim()) {
+        useWorkspaceStore.getState().setActiveSelection(null, null);
+        return;
+      }
+      useWorkspaceStore.getState().setActiveSelection(selected, {
+        relPath,
+        startLine: e.selection.startLineNumber,
+        endLine: e.selection.endLineNumber,
+      });
+    });
+
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       void useWorkspaceStore.getState().saveTab();
     });
@@ -127,6 +146,7 @@ export function CodeEditorPane() {
       lspProvidersDisposable.dispose();
       lspSync.dispose();
       lspSyncRef.current = null;
+      selectionSub.dispose();
       cursorSub.dispose();
       changeSub.dispose();
       editor.setModel(null);

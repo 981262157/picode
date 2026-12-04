@@ -85,6 +85,21 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
       scripts: [],
     })),
     startRun: vi.fn(async () => ({ started: false, label: "", commandLine: "" })),
+    getBuilderState: vi.fn(async () => ({
+      taskId: null,
+      active: false,
+      goal: "",
+      status: "idle" as const,
+      iteration: 0,
+      maxIterations: 4,
+      modifiedFiles: [],
+      remainingErrorCount: 0,
+      planSteps: [],
+    })),
+    startBuilderTask: vi.fn(),
+    stopBuilderTask: vi.fn(),
+    onBuilderStateUpdated: vi.fn(() => () => {}),
+    listContextMentions: vi.fn(async () => ({ files: [], rules: [], problemCount: 0 })),
   };
 }
 

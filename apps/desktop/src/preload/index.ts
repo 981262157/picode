@@ -3,6 +3,7 @@ import {
   type AgentPromptResponse,
   type AgentStateSnapshot,
   type AgentStreamEvent,
+  type BuilderStateSnapshot,
   type ChangeSetFileActionRequest,
   type ChangeSetMutationResult,
   type ChangeSetSnapshot,
@@ -15,6 +16,7 @@ import {
   type GetRunOptionsResponse,
   IPC_CHANNELS,
   type KillTerminalRequest,
+  type ListContextMentionsResponse,
   type ListDirRequest,
   type ListDirResponse,
   type LspCompletionRequest,
@@ -41,6 +43,7 @@ import {
   type SaveProviderConfigRequest,
   type SettingsState,
   type SetWorkspaceRootRequest,
+  type StartBuilderTaskRequest,
   type StartRunRequest,
   type StartRunResponse,
   type TerminalDataEvent,
@@ -185,6 +188,16 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.RUNNER_GET_OPTIONS),
   startRun: (req: StartRunRequest): Promise<StartRunResponse> =>
     ipcRenderer.invoke(IPC_CHANNELS.RUNNER_START, req),
+  getBuilderState: (): Promise<BuilderStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.BUILDER_GET_STATE),
+  startBuilderTask: (req: StartBuilderTaskRequest): Promise<BuilderStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.BUILDER_START, req),
+  stopBuilderTask: (): Promise<BuilderStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.BUILDER_STOP),
+  onBuilderStateUpdated: (listener: (snapshot: BuilderStateSnapshot) => void): (() => void) =>
+    subscribeEvent(IPC_CHANNELS.BUILDER_STATE_UPDATED, listener),
+  listContextMentions: (): Promise<ListContextMentionsResponse> =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_LIST_MENTIONS),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

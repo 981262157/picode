@@ -28,6 +28,7 @@ import {
   RuntimeInfoSchema,
   SaveProviderConfigRequestSchema,
   SetWorkspaceRootRequestSchema,
+  StartBuilderTaskRequestSchema,
   StartRunRequestSchema,
   TestProviderConnectionRequestSchema,
   UpdateAgentConfigRequestSchema,
@@ -399,5 +400,22 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.RUNNER_START, (_event, rawPayload: unknown) => {
     const req = parseSchema(StartRunRequestSchema, rawPayload, "StartRunRequest");
     return runService.startRun(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.BUILDER_GET_STATE, () => {
+    return runtimeBridge.getBuilderState();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.BUILDER_START, (_event, rawPayload: unknown) => {
+    const req = parseSchema(StartBuilderTaskRequestSchema, rawPayload, "StartBuilderTaskRequest");
+    return runtimeBridge.startBuilderTask(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.BUILDER_STOP, () => {
+    return runtimeBridge.stopBuilderTask();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CONTEXT_LIST_MENTIONS, () => {
+    return runtimeBridge.listContextMentions();
   });
 }

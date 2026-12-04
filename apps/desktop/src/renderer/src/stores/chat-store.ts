@@ -4,11 +4,14 @@ import type {
   AgentStateSnapshot,
   AgentStreamEvent,
   AgentTextAttachment,
+  BuilderStateSnapshot,
   PendingApproval,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { create } from "zustand";
 import { useSettingsStore } from "./settings-store";
+
+export type WorkbenchAiMode = "chat" | "builder";
 
 export interface ChatToolCall {
   id: string;
@@ -44,6 +47,8 @@ interface ChatStoreState {
   activeAssistantId: string | null;
   isStreaming: boolean;
   agentState: AgentStateSnapshot | null;
+  workbenchMode: WorkbenchAiMode;
+  builderState: BuilderStateSnapshot | null;
   pendingSteering: string[];
   pendingFollowUp: string[];
   pendingApprovals: PendingApproval[];
@@ -52,16 +57,21 @@ interface ChatStoreState {
   errorMessage: string | null;
 
   clearError: () => void;
+  setWorkbenchMode: (mode: WorkbenchAiMode) => void;
   togglePanel: () => void;
   setPanelVisible: (visible: boolean) => void;
   setPanelWidth: (width: number) => void;
   hydrateAgentState: () => Promise<void>;
+  hydrateBuilderState: () => Promise<void>;
   updateAgentConfig: (req: UpdateAgentConfigRequest) => Promise<void>;
   sendPrompt: (text: string, mode?: AgentPromptMode, options?: SendPromptOptions) => Promise<void>;
+  startBuilderTask: (prompt: string, options?: SendPromptOptions) => Promise<void>;
+  stopBuilderTask: () => Promise<void>;
   resolveApproval: (approvalId: string, approved: boolean) => Promise<void>;
   abortRun: () => Promise<void>;
   newSession: () => Promise<void>;
   handleAgentEvent: (event: AgentStreamEvent) => void;
+  handleBuilderStateUpdated: (snapshot: BuilderStateSnapshot) => void;
 }
 
 let msgSeq = 1;
@@ -107,6 +117,8 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   activeAssistantId: null,
   isStreaming: false,
   agentState: null,
+  workbenchMode: "chat",
+  builderState: null,
   pendingSteering: [],
   pendingFollowUp: [],
   pendingApprovals: [],
@@ -115,6 +127,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
+  setWorkbenchMode: (mode) => set({ workbenchMode: mode }),
   togglePanel: () => set((state) => ({ panelVisible: !state.panelVisible })),
   setPanelVisible: (visible) => set({ panelVisible: visible }),
   setPanelWidth: (width) => set({ panelWidth: Math.max(280, Math.min(640, Math.round(width))) }),
@@ -130,6 +143,15 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       });
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  hydrateBuilderState: async () => {
+    try {
+      const snapshot = await window.picodeBridge.getBuilderState();
+      set({ builderState: snapshot });
+    } catch {
+      // Optional during initial boot before preload exposes builder bridge in tests
     }
   },
 
@@ -249,15 +271,88 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
   },
 
+  startBuilderTask: async (prompt, options) => {
+    const trimmed = prompt.trim();
+    const images = options?.images;
+    const attachments = options?.attachments;
+    const hasAttachments = Boolean(
+      (images && images.length > 0) || (attachments && attachments.length > 0),
+    );
+    const effectiveText =
+      trimmed ||
+      (hasAttachments ? options?.fallbackText || "Complete the attached workspace task." : "");
+    if (!effectiveText) return;
+
+    const userMsg: ChatMessage = {
+      id: nextMessageId("user"),
+      role: "user",
+      text: effectiveText,
+      thinking: "",
+      toolCalls: [],
+      ...(images && images.length > 0 ? { images } : {}),
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+      status: "done",
+      mode: "prompt",
+    };
+
+    const assistant = createAssistantMessage();
+    set((state) => ({
+      messages: [...state.messages, userMsg, assistant],
+      activeAssistantId: assistant.id,
+      isStreaming: true,
+      errorMessage: null,
+    }));
+
+    try {
+      const snapshot = await window.picodeBridge.startBuilderTask({
+        prompt: effectiveText,
+        maxIterations: 4,
+        ...(images && images.length > 0 ? { images } : {}),
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
+      });
+      set({ builderState: snapshot });
+    } catch (err) {
+      set((state) => ({
+        isStreaming: false,
+        activeAssistantId: null,
+        errorMessage: err instanceof Error ? err.message : String(err),
+        messages: state.messages.map((m) =>
+          m.id === assistant.id
+            ? {
+                ...m,
+                status: "error",
+                errorMessage: err instanceof Error ? err.message : String(err),
+              }
+            : m,
+        ),
+      }));
+    }
+  },
+
+  stopBuilderTask: async () => {
+    try {
+      const snapshot = await window.picodeBridge.stopBuilderTask();
+      set({ builderState: snapshot, isStreaming: false, pendingApprovals: [] });
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  handleBuilderStateUpdated: (snapshot) => {
+    set({ builderState: snapshot });
+  },
+
   newSession: async () => {
     set({ errorMessage: null });
     try {
+      await window.picodeBridge.stopBuilderTask?.().catch(() => undefined);
       const snapshot = await window.picodeBridge.newAgentSession();
       set({
         messages: [],
         activeAssistantId: null,
         isStreaming: false,
         agentState: snapshot,
+        builderState: null,
         pendingSteering: [],
         pendingFollowUp: [],
         pendingApprovals: [],

@@ -1,3 +1,4 @@
+import type { ListContextMentionsResponse } from "@picode/protocol";
 import {
   AlertTriangle,
   Bot,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Wrench,
   X,
 } from "lucide-react";
 import {
@@ -25,6 +27,7 @@ import { useI18n } from "../../i18n";
 import { useChangeSetStore } from "../../stores/changeset-store";
 import { type ChatMessage, useChatStore } from "../../stores/chat-store";
 import { useSettingsStore } from "../../stores/settings-store";
+import { useWorkspaceStore } from "../../stores/workspace-store";
 import {
   AttachmentParseError,
   CHAT_FILE_ACCEPT,
@@ -34,6 +37,7 @@ import {
   type StagedImageItem,
   type StagedTextItem,
 } from "./attachment-utils";
+import { BuilderPlanCard } from "./BuilderPlanCard";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { MarkdownView } from "./MarkdownView";
 import { ToolCallCard } from "./ToolCallCard";
@@ -103,13 +107,22 @@ export function AiChatPanel() {
   const [stagedTexts, setStagedTexts] = useState<StagedTextItem[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [mentionCatalog, setMentionCatalog] = useState<ListContextMentionsResponse | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const messages = useChatStore((s) => s.messages);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const agentState = useChatStore((s) => s.agentState);
+  const workbenchMode = useChatStore((s) => s.workbenchMode);
+  const setWorkbenchMode = useChatStore((s) => s.setWorkbenchMode);
+  const builderState = useChatStore((s) => s.builderState);
+  const startBuilderTask = useChatStore((s) => s.startBuilderTask);
+  const stopBuilderTask = useChatStore((s) => s.stopBuilderTask);
+  const activeSelectionText = useWorkspaceStore((s) => s.activeSelectionText);
+  const activeSelectionRange = useWorkspaceStore((s) => s.activeSelectionRange);
   const pendingSteering = useChatStore((s) => s.pendingSteering);
   const pendingFollowUp = useChatStore((s) => s.pendingFollowUp);
   const pendingApprovals = useChatStore((s) => s.pendingApprovals);
@@ -213,15 +226,95 @@ export function AiChatPanel() {
       content,
       mimeType,
     }));
+    if (
+      /(?:^|\s)@selection(?:\s|$)/i.test(textToSend) &&
+      activeSelectionText &&
+      activeSelectionRange
+    ) {
+      textsToSend.push({
+        name: `selection:${activeSelectionRange.relPath}#L${activeSelectionRange.startLine}-${activeSelectionRange.endLine}`,
+        content: activeSelectionText,
+        mimeType: "text/plain",
+      });
+    }
     setDraft("");
     setStagedImages([]);
     setStagedTexts([]);
     setAttachmentError(null);
+    if (workbenchMode === "builder" && mode === "prompt") {
+      void startBuilderTask(textToSend, {
+        images: imagesToSend,
+        attachments: textsToSend,
+        fallbackText: t.chat.defaultAttachedPrompt,
+      });
+      return;
+    }
     void sendPrompt(textToSend, mode, {
       images: imagesToSend,
       attachments: textsToSend,
       fallbackText: t.chat.defaultAttachedPrompt,
     });
+  };
+
+  const activeMentionMatch = draft.match(/(?:^|\s)@([A-Za-z0-9_./:-]*)$/);
+  const mentionQuery = activeMentionMatch ? (activeMentionMatch[1] ?? "").toLowerCase() : null;
+
+  useEffect(() => {
+    if (mentionQuery === null) return;
+    let cancelled = false;
+    void window.picodeBridge
+      .listContextMentions()
+      .then((res) => {
+        if (!cancelled) setMentionCatalog(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mentionQuery]);
+
+  const mentionOptions =
+    mentionQuery !== null
+      ? [
+          {
+            key: "problems",
+            insert: "@problems ",
+            label: t.chat.mentionProblemsLabel,
+            desc: t.chat.mentionProblemsDesc(mentionCatalog?.problemCount ?? 0),
+          },
+          {
+            key: "selection",
+            insert: "@selection ",
+            label: t.chat.mentionSelectionLabel,
+            desc: activeSelectionRange
+              ? `${activeSelectionRange.relPath}:${activeSelectionRange.startLine}-${activeSelectionRange.endLine}`
+              : t.chat.mentionSelectionDesc,
+          },
+          ...(mentionCatalog?.rules ?? []).map((rule) => ({
+            key: `rule:${rule.name}`,
+            insert: `@rule:${rule.name} `,
+            label: `@rule:${rule.name}`,
+            desc: `${rule.mode} · ${rule.description}`,
+          })),
+          ...(mentionCatalog?.files ?? []).map((rel) => ({
+            key: `file:${rel}`,
+            insert: `@${rel} `,
+            label: `@${rel}`,
+            desc: rel,
+          })),
+        ]
+          .filter(
+            (opt) =>
+              !mentionQuery ||
+              opt.label.toLowerCase().includes(mentionQuery) ||
+              opt.desc.toLowerCase().includes(mentionQuery),
+          )
+          .slice(0, 8)
+      : [];
+
+  const insertMentionToken = (token: string) => {
+    setDraft((prev) => prev.replace(/@([A-Za-z0-9_./:-]*)$/, token));
+    textareaRef.current?.focus();
   };
 
   const startResize = (e: React.MouseEvent) => {
@@ -321,13 +414,45 @@ export function AiChatPanel() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-[35px] shrink-0 items-center justify-between border-b border-[var(--pc-border)] px-3 select-none">
           <div className="flex min-w-0 items-center gap-2">
-            <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
+            {workbenchMode === "builder" ? (
+              <Wrench className="h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
+            ) : (
+              <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--pc-accent)]" />
+            )}
             <span className="truncate text-[11px] font-medium tracking-wider text-[var(--pc-text-bright)] uppercase">
               {t.chat.title}
             </span>
           </div>
 
           <div className="flex items-center gap-1">
+            <div className="mr-1 flex items-center rounded-[4px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-0.5">
+              <button
+                type="button"
+                data-testid="mode-chat-pill"
+                aria-pressed={workbenchMode === "chat"}
+                onClick={() => setWorkbenchMode("chat")}
+                className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                  workbenchMode === "chat"
+                    ? "bg-[var(--pc-accent)] text-white"
+                    : "text-[var(--pc-text-muted)] hover:text-[var(--pc-text-bright)]"
+                }`}
+              >
+                {t.builder.modeChat}
+              </button>
+              <button
+                type="button"
+                data-testid="mode-builder-pill"
+                aria-pressed={workbenchMode === "builder"}
+                onClick={() => setWorkbenchMode("builder")}
+                className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                  workbenchMode === "builder"
+                    ? "bg-[var(--pc-accent)] text-white"
+                    : "text-[var(--pc-text-muted)] hover:text-[var(--pc-text-bright)]"
+                }`}
+              >
+                {t.builder.modeSolo}
+              </button>
+            </div>
             <button
               type="button"
               data-testid="chat-new-btn"
@@ -362,6 +487,10 @@ export function AiChatPanel() {
               {t.app.dismiss}
             </button>
           </div>
+        )}
+
+        {builderState && (
+          <BuilderPlanCard builderState={builderState} onStop={() => void stopBuilderTask()} />
         )}
 
         <div
@@ -694,15 +823,49 @@ export function AiChatPanel() {
             }}
           />
 
-          <div className="rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-2 focus-within:border-[var(--pc-accent)]">
+          <div className="relative rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-input)] p-2 focus-within:border-[var(--pc-accent)]">
+            {mentionQuery !== null && mentionOptions.length > 0 && (
+              <div
+                data-testid="chat-mention-popover"
+                className="absolute right-0 bottom-full left-0 z-40 mb-1.5 max-h-48 overflow-y-auto rounded-[6px] border border-[var(--pc-border-strong)] bg-[var(--pc-bg-sidebar)] py-1 shadow-2xl"
+              >
+                <div className="border-b border-[var(--pc-border)] px-2.5 py-1 text-[10px] font-medium uppercase text-[var(--pc-text-muted)]">
+                  {t.chat.mentionTitle}
+                </div>
+                {mentionOptions.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-testid={`mention-option-${item.key}`}
+                    onClick={() => insertMentionToken(item.insert)}
+                    className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-[var(--pc-bg-hover)]"
+                  >
+                    <span className="truncate font-mono text-[11px] font-medium text-[var(--pc-text-bright)]">
+                      {item.label}
+                    </span>
+                    <span className="max-w-[55%] truncate text-[10px] text-[var(--pc-text-muted)]">
+                      {item.desc}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <textarea
+              ref={textareaRef}
               data-testid="chat-input"
               rows={2}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={isStreaming ? t.chat.streamingPlaceholder : t.chat.inputPlaceholder}
+              placeholder={
+                isStreaming
+                  ? t.chat.streamingPlaceholder
+                  : workbenchMode === "builder"
+                    ? t.builder.inputPlaceholder
+                    : t.chat.inputPlaceholder
+              }
               className="w-full resize-none bg-transparent text-xs text-[var(--pc-text-bright)] outline-none placeholder:text-[var(--pc-text-muted)]"
             />
 
