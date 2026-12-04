@@ -17,9 +17,13 @@ import type {
   AgentPromptResponse,
   AgentStateSnapshot,
   AgentStreamEvent,
+  ForkSessionRequest,
   InlineEditRequest,
   InlineEditResponse,
   McpStateSnapshot,
+  SessionBranchMessage,
+  SessionTreeNodeItem,
+  SessionTreeSnapshot,
   ThinkingLevel,
   TraceRunMode,
   UpdateAgentConfigRequest,
@@ -41,6 +45,51 @@ import type { TelemetryStore } from "./telemetry.js";
 
 const DELTA_BATCH_MS = 16;
 const MAX_PREVIEW_CHARS = 2000;
+
+function extractEntryMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const textParts: string[] = [];
+  const toolNames: string[] = [];
+  for (const part of content) {
+    if (!part || typeof part !== "object" || !("type" in part)) continue;
+    const record = part as { type?: unknown; text?: unknown; name?: unknown };
+    if (record.type === "text" && typeof record.text === "string" && record.text.trim()) {
+      textParts.push(record.text);
+    } else if (record.type === "toolCall" && typeof record.name === "string") {
+      toolNames.push(record.name);
+    }
+  }
+  if (textParts.length > 0) return textParts.join("\n");
+  if (toolNames.length > 0) return `[Tool call: ${toolNames.join(", ")}]`;
+  return "";
+}
+
+function summarizeTreeNode(entry: { type: string; message?: unknown; summary?: string }): {
+  visible: boolean;
+  role?: "user" | "assistant";
+  preview: string;
+} {
+  if (entry.type === "message" && entry.message && typeof entry.message === "object") {
+    const msg = entry.message as { role?: unknown; content?: unknown };
+    if (msg.role === "user" || msg.role === "assistant") {
+      const text = extractEntryMessageText(msg.content);
+      return {
+        visible: true,
+        role: msg.role,
+        preview: truncatePreview(text || `(${msg.role})`, 140),
+      };
+    }
+    return { visible: false, preview: "" };
+  }
+  if (entry.type === "compaction") {
+    return { visible: true, preview: truncatePreview(entry.summary || "Context Compaction", 140) };
+  }
+  if (entry.type === "branch_summary") {
+    return { visible: true, preview: truncatePreview(entry.summary || "Branch Summary", 140) };
+  }
+  return { visible: false, preview: "" };
+}
 
 export interface PiSessionHostOptions {
   settingsService: SettingsCenterService;
@@ -650,7 +699,7 @@ export class PiSessionHost {
     const runtime = await createAgentSessionRuntime(factory, {
       cwd: targetCwd,
       agentDir: this.agentDir,
-      sessionManager: SessionManager.inMemory(targetCwd),
+      sessionManager: SessionManager.create(targetCwd, join(this.agentDir, "sessions")),
     });
 
     runtime.setRebindSession(async (nextSession) => {
@@ -766,6 +815,122 @@ export class PiSessionHost {
       await this.rebuildRuntime(cwd);
     }
     return this.getStateSnapshot();
+  }
+
+  private buildSessionTreeSnapshot(
+    session: AgentSession,
+    editorText?: string,
+  ): SessionTreeSnapshot {
+    const branchEntries = session.sessionManager.getBranch();
+    const activeIds = new Set(branchEntries.map((entry) => entry.id));
+    const treeRoots = session.sessionManager.getTree();
+    const nodes: SessionTreeNodeItem[] = [];
+
+    const countVisibleDescendants = (
+      children: ReturnType<AgentSession["sessionManager"]["getTree"]>,
+    ): number => {
+      let count = 0;
+      for (const child of children) {
+        const info = summarizeTreeNode(child.entry);
+        if (info.visible) {
+          count += 1;
+        } else {
+          count += countVisibleDescendants(child.children);
+        }
+      }
+      return count;
+    };
+
+    const walk = (
+      treeNodes: ReturnType<AgentSession["sessionManager"]["getTree"]>,
+      visibleParentId: string | null,
+      visibleDepth: number,
+    ): void => {
+      for (const node of treeNodes) {
+        const info = summarizeTreeNode(node.entry);
+        if (info.visible) {
+          const visibleChildCount = countVisibleDescendants(node.children);
+          nodes.push({
+            id: node.entry.id,
+            parentId: visibleParentId,
+            depth: visibleDepth,
+            entryType: node.entry.type,
+            ...(info.role ? { role: info.role } : {}),
+            preview: info.preview,
+            timestamp: node.entry.timestamp,
+            ...(node.label ? { label: node.label } : {}),
+            childCount: visibleChildCount,
+            isOnActiveBranch: activeIds.has(node.entry.id),
+            isLeaf: visibleChildCount === 0,
+          });
+          walk(node.children, node.entry.id, visibleDepth + 1);
+        } else {
+          walk(node.children, visibleParentId, visibleDepth);
+        }
+      }
+    };
+
+    walk(treeRoots, null, 0);
+
+    const activeMessages: SessionBranchMessage[] = [];
+    for (const entry of branchEntries) {
+      if (entry.type !== "message") continue;
+      const msg = entry.message as { role?: unknown; content?: unknown; timestamp?: unknown };
+      if (msg.role !== "user" && msg.role !== "assistant") continue;
+      const text = extractEntryMessageText(msg.content);
+      const parsedTs =
+        typeof msg.timestamp === "number"
+          ? msg.timestamp
+          : Number(new Date(entry.timestamp)) || Date.now();
+      activeMessages.push({
+        id: entry.id,
+        role: msg.role,
+        text: text || `(${msg.role})`,
+        timestamp: parsedTs,
+      });
+    }
+
+    const branchCount = nodes.filter((n) => n.isLeaf).length;
+    return {
+      sessionId: session.sessionId,
+      sessionFile: session.sessionFile ?? null,
+      leafId: session.sessionManager.getLeafId(),
+      branchCount: Math.max(branchCount, nodes.length > 0 ? 1 : 0),
+      nodes,
+      activeMessages,
+      ...(editorText !== undefined ? { editorText } : {}),
+    };
+  }
+
+  getSessionTree(): SessionTreeSnapshot {
+    const runtime = this.requireRuntime();
+    return this.buildSessionTreeSnapshot(runtime.session);
+  }
+
+  async navigateSessionTree(targetId: string): Promise<SessionTreeSnapshot> {
+    const runtime = this.requireRuntime();
+    const session = runtime.session;
+    if (session.isStreaming) {
+      throw new Error("Wait for the current response to finish before switching branches.");
+    }
+    this.rejectAllPendingApprovals();
+    this.flushPendingDeltas();
+    const res = await session.navigateTree(targetId, { summarize: false });
+    return this.buildSessionTreeSnapshot(session, res.editorText);
+  }
+
+  async forkSession(
+    entryId: string,
+    position: ForkSessionRequest["position"] = "at",
+  ): Promise<SessionTreeSnapshot> {
+    const runtime = this.requireRuntime();
+    if (runtime.session.isStreaming) {
+      throw new Error("Wait for the current response to finish before forking a session.");
+    }
+    this.rejectAllPendingApprovals();
+    this.flushPendingDeltas();
+    const res = await runtime.fork(entryId, { position });
+    return this.buildSessionTreeSnapshot(runtime.session, res.selectedText);
   }
 
   async syncFromSettings(): Promise<AgentStateSnapshot> {

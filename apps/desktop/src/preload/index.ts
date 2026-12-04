@@ -13,6 +13,7 @@ import {
   type DeleteEntryRequest,
   type DeleteMcpServerRequest,
   type DiagnosticsSnapshot,
+  type ForkSessionRequest,
   type FsWatchEvent,
   type GetRunOptionsResponse,
   type InlineEditRequest,
@@ -33,6 +34,7 @@ import {
   type LspDocumentPositionRequest,
   type LspHoverResult,
   type McpStateSnapshot,
+  type NavigateSessionTreeRequest,
   type OpenWorkspaceDialogResult,
   type PicodeBridge,
   type PingRequest,
@@ -50,6 +52,7 @@ import {
   type RuntimeInfo,
   type SaveMcpServerRequest,
   type SaveProviderConfigRequest,
+  type SessionTreeSnapshot,
   type SettingsState,
   type SetWorkspaceRootRequest,
   type StartBuilderTaskRequest,
@@ -237,6 +240,12 @@ const bridge: PicodeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.TELEMETRY_CLEAR),
   onTelemetryUpdated: (listener: (summary: InsightsSummary) => void): (() => void) =>
     subscribeEvent(IPC_CHANNELS.TELEMETRY_UPDATED, listener),
+  getSessionTree: (): Promise<SessionTreeSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SESSION_GET_TREE),
+  navigateSessionTree: (req: NavigateSessionTreeRequest): Promise<SessionTreeSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SESSION_NAVIGATE_TREE, req),
+  forkSession: (req: ForkSessionRequest): Promise<SessionTreeSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SESSION_FORK, req),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

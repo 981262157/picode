@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FileDiff,
   FileText,
+  GitBranch,
   Plus,
   RotateCcw,
   ShieldAlert,
@@ -40,6 +41,7 @@ import {
 import { BuilderPlanCard } from "./BuilderPlanCard";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { MarkdownView } from "./MarkdownView";
+import { SessionTreeDrawer } from "./SessionTreeDrawer";
 import { ToolCallCard } from "./ToolCallCard";
 
 function AssistantMessageBlock({ message }: { message: ChatMessage }) {
@@ -136,6 +138,13 @@ export function AiChatPanel() {
   const updateAgentConfig = useChatStore((s) => s.updateAgentConfig);
   const abortRun = useChatStore((s) => s.abortRun);
   const newSession = useChatStore((s) => s.newSession);
+  const treeDrawerOpen = useChatStore((s) => s.treeDrawerOpen);
+  const sessionTree = useChatStore((s) => s.sessionTree);
+  const toggleTreeDrawer = useChatStore((s) => s.toggleTreeDrawer);
+  const setTreeDrawerOpen = useChatStore((s) => s.setTreeDrawerOpen);
+  const hydrateSessionTree = useChatStore((s) => s.hydrateSessionTree);
+  const navigateSessionBranch = useChatStore((s) => s.navigateSessionBranch);
+  const forkFromEntry = useChatStore((s) => s.forkFromEntry);
 
   const changeSet = useChangeSetStore((s) => s.snapshot);
   const changeSetBusy = useChangeSetStore((s) => s.busy);
@@ -455,6 +464,23 @@ export function AiChatPanel() {
             </div>
             <button
               type="button"
+              data-testid="chat-branches-btn"
+              aria-pressed={treeDrawerOpen}
+              title={t.sessionTree.toggleTooltip}
+              onClick={toggleTreeDrawer}
+              className={`flex items-center gap-0.5 rounded p-1 transition-colors ${
+                treeDrawerOpen
+                  ? "bg-[var(--pc-accent)]/20 text-[var(--pc-accent)]"
+                  : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+              }`}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              {(sessionTree?.branchCount ?? 0) > 1 && (
+                <span className="text-[10px] font-medium">{sessionTree?.branchCount}</span>
+              )}
+            </button>
+            <button
+              type="button"
               data-testid="chat-new-btn"
               title={t.chat.newChat}
               onClick={() => void newSession()}
@@ -487,6 +513,25 @@ export function AiChatPanel() {
               {t.app.dismiss}
             </button>
           </div>
+        )}
+
+        {treeDrawerOpen && (
+          <SessionTreeDrawer
+            tree={sessionTree}
+            disabled={isStreaming}
+            onRefresh={() => void hydrateSessionTree()}
+            onClose={() => setTreeDrawerOpen(false)}
+            onSwitch={(targetId) => {
+              void navigateSessionBranch(targetId).then((editorText) => {
+                if (editorText) {
+                  setDraft(editorText);
+                }
+              });
+            }}
+            onFork={(entryId) => {
+              void forkFromEntry(entryId, "at");
+            }}
+          />
         )}
 
         {builderState && (

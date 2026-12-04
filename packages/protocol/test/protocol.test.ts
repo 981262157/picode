@@ -41,6 +41,7 @@ import {
   RuntimeInfoSchema,
   SaveMcpServerRequestSchema,
   SaveProviderConfigRequestSchema,
+  SessionTreeSnapshotSchema,
   SettingsStateSchema,
   StartBuilderTaskRequestSchema,
   StartRunRequestSchema,
@@ -668,6 +669,52 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
             startedAt: 1200,
             durationMs: 12,
             summary: '{"path":"src/index.ts"}',
+          },
+        ],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates Pi Session Tree branch schemas", () => {
+    expect(
+      validateSchema(SessionTreeSnapshotSchema, {
+        sessionId: "sess-tree-1",
+        sessionFile: "D:/agent/sessions/s1.jsonl",
+        leafId: "entry-2",
+        branchCount: 2,
+        nodes: [
+          {
+            id: "entry-1",
+            parentId: null,
+            depth: 0,
+            entryType: "message",
+            role: "user",
+            preview: "Explain module A",
+            timestamp: "2026-12-04T10:00:00.000Z",
+            childCount: 1,
+            isOnActiveBranch: true,
+            isLeaf: false,
+          },
+          {
+            id: "entry-2",
+            parentId: "entry-1",
+            depth: 1,
+            entryType: "message",
+            role: "assistant",
+            preview: "Module A exports ...",
+            timestamp: "2026-12-04T10:00:05.000Z",
+            childCount: 0,
+            isOnActiveBranch: true,
+            isLeaf: true,
+          },
+        ],
+        activeMessages: [
+          { id: "entry-1", role: "user", text: "Explain module A", timestamp: 1796378400000 },
+          {
+            id: "entry-2",
+            role: "assistant",
+            text: "Module A exports ...",
+            timestamp: 1796378405000,
           },
         ],
       }).ok,

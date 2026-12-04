@@ -130,6 +130,9 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     getTelemetryInsights: vi.fn(),
     clearTelemetryTraces: vi.fn(),
     onTelemetryUpdated: vi.fn(() => () => {}),
+    getSessionTree: vi.fn(),
+    navigateSessionTree: vi.fn(),
+    forkSession: vi.fn(),
   };
 }
 

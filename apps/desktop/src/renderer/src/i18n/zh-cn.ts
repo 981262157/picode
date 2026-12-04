@@ -325,4 +325,14 @@ export const zhCnMessages: AppMessages = {
     noPrompt: "(空提示词)",
     selectRunHint: "在左侧选择一次执行记录，查看工具调用耗时瀑布图。",
   },
+  sessionTree: {
+    title: "对话树分支",
+    toggleTooltip: "查看与切换 Pi 树形对话分支",
+    refresh: "刷新分支树",
+    empty: "发送消息后可在此查看并从任意历史节点派生新分支。",
+    activeLeaf: "当前",
+    switchBranch: "切换",
+    forkAction: "派生",
+    forkTooltip: "从此历史节点派生独立的子会话分支",
+  },
 };

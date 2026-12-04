@@ -174,6 +174,48 @@ async function runSmokeVerification(
               ],
             })}\n\n`,
           );
+        } else if (body.includes("Tree branch alt turn 2")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s42-alt",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Alt tree branch reply." },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Tree branch main turn 2")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s42-t2",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Main tree reply 2." },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Tree branch main turn 1")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s42-t1",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "Main tree reply 1." },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
         } else if (body.includes("call_s34_mcp_write")) {
           res.write(
             `data: ${JSON.stringify({
@@ -1676,6 +1718,83 @@ async function runSmokeVerification(
       })()
     `);
 
+    // Slice 4.2 Smoke: Pi Session Tree non-destructive branch switch & fork
+    const sessionTreeSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 15000;
+        const chatText = () => document.querySelector('[data-testid="chat-messages"]')?.textContent ?? "";
+        const sendText = async (text, waitReply) => {
+          const inputEl = document.querySelector('[data-testid="chat-input"]');
+          if (inputEl instanceof HTMLTextAreaElement) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+            setter?.call(inputEl, text);
+            inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          await new Promise((r) => setTimeout(r, 40));
+          document.querySelector('[data-testid="chat-send-btn"]')?.click();
+          while (!chatText().includes(waitReply) && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 40));
+          }
+        };
+
+        document.querySelector('[data-testid="chat-new-btn"]')?.click();
+        while (chatText().includes("Preview runtime bug") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        await new Promise((r) => setTimeout(r, 100));
+
+        await sendText("Tree branch main turn 1", "Main tree reply 1.");
+        await sendText("Tree branch main turn 2", "Main tree reply 2.");
+
+        document.querySelector('[data-testid="chat-branches-btn"]')?.click();
+        while (document.querySelectorAll('[data-testid="session-tree-node"]').length < 4 && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+
+        const findNodeByText = (needle) =>
+          Array.from(document.querySelectorAll('[data-testid="session-tree-node"]')).find((el) =>
+            (el.textContent ?? "").includes(needle),
+          );
+
+        const firstAiNode = findNodeByText("Main tree reply 1.");
+        firstAiNode?.querySelector('[data-testid="tree-switch-btn"]')?.click();
+        while (chatText().includes("Main tree reply 2.") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const rewoundBeforeAlt = !chatText().includes("Main tree reply 2.") && chatText().includes("Main tree reply 1.");
+
+        await sendText("Tree branch alt turn 2", "Alt tree branch reply.");
+        while ((document.querySelector('[data-testid="session-branch-count"]')?.textContent ?? "") !== "2" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const branchCountTwo = document.querySelector('[data-testid="session-branch-count"]')?.textContent ?? "";
+
+        // Switch back to main branch leaf without losing main branch history
+        const mainLeafNode = findNodeByText("Main tree reply 2.");
+        mainLeafNode?.querySelector('[data-testid="tree-switch-btn"]')?.click();
+        while (!chatText().includes("Main tree reply 2.") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const switchedBackToMain = chatText().includes("Main tree reply 2.") && !chatText().includes("Alt tree branch reply.");
+
+        // Fork at first AI turn into a clean child session
+        const forkTargetNode = findNodeByText("Main tree reply 1.");
+        forkTargetNode?.querySelector('[data-testid="tree-fork-btn"]')?.click();
+        while (chatText().includes("Main tree reply 2.") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const forkedChildSessionOk = chatText().includes("Main tree reply 1.") && !chatText().includes("Main tree reply 2.");
+
+        document.querySelector('[data-testid="session-tree-close-btn"]')?.click();
+        return {
+          rewoundBeforeAlt,
+          branchCountTwo,
+          switchedBackToMain,
+          forkedChildSessionOk,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1723,6 +1842,7 @@ async function runSmokeVerification(
           traceDbBytes: traceDbBytes.length,
           traceDbHasNoSkSmokeSecret,
         },
+        sessionTreeSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -1833,6 +1953,10 @@ async function runSmokeVerification(
       insightsBeforeClear.builderHealSuccesses >= 1 &&
       traceDbBytes.length > 0 &&
       traceDbHasNoSkSmokeSecret &&
+      sessionTreeSmoke.rewoundBeforeAlt &&
+      sessionTreeSmoke.branchCountTwo === "2" &&
+      sessionTreeSmoke.switchedBackToMain &&
+      sessionTreeSmoke.forkedChildSessionOk &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&

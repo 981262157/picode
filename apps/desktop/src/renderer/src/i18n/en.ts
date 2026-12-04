@@ -332,6 +332,16 @@ export const enMessages = {
     noPrompt: "(Empty prompt)",
     selectRunHint: "Select a run on the left to inspect its latency waterfall.",
   },
+  sessionTree: {
+    title: "Session Branches",
+    toggleTooltip: "View & switch Pi conversation branches",
+    refresh: "Refresh tree",
+    empty: "Send a message to build a branching conversation tree.",
+    activeLeaf: "Active",
+    switchBranch: "Switch",
+    forkAction: "Fork",
+    forkTooltip: "Fork into a new branched session from this turn",
+  },
 } as const;
 
 type WidenMessageLeaf<T> = T extends (...args: infer Args) => string

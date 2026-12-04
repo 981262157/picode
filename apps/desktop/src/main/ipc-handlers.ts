@@ -6,6 +6,7 @@ import {
   DeleteCustomProviderRequestSchema,
   DeleteEntryRequestSchema,
   DeleteMcpServerRequestSchema,
+  ForkSessionRequestSchema,
   InlineEditRequestSchema,
   IPC_CHANNELS,
   KillTerminalRequestSchema,
@@ -16,6 +17,7 @@ import {
   LspDidOpenRequestSchema,
   LspDidSaveRequestSchema,
   LspDocumentPositionRequestSchema,
+  NavigateSessionTreeRequestSchema,
   OpenWorkspaceDialogResultSchema,
   PingRequestSchema,
   PingResponseSchema,
@@ -499,5 +501,23 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.TELEMETRY_CLEAR, () => {
     return runtimeBridge.clearTelemetryTraces();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SESSION_GET_TREE, () => {
+    return runtimeBridge.getSessionTree();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SESSION_NAVIGATE_TREE, (_event, rawPayload: unknown) => {
+    const req = parseSchema(
+      NavigateSessionTreeRequestSchema,
+      rawPayload,
+      "NavigateSessionTreeRequest",
+    );
+    return runtimeBridge.navigateSessionTree(req.targetId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SESSION_FORK, (_event, rawPayload: unknown) => {
+    const req = parseSchema(ForkSessionRequestSchema, rawPayload, "ForkSessionRequest");
+    return runtimeBridge.forkSession(req.entryId, req.position);
   });
 }

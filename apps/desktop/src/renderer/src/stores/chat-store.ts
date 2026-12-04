@@ -5,7 +5,9 @@ import type {
   AgentStreamEvent,
   AgentTextAttachment,
   BuilderStateSnapshot,
+  ForkSessionRequest,
   PendingApproval,
+  SessionTreeSnapshot,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { create } from "zustand";
@@ -54,6 +56,8 @@ interface ChatStoreState {
   pendingApprovals: PendingApproval[];
   panelVisible: boolean;
   panelWidth: number;
+  treeDrawerOpen: boolean;
+  sessionTree: SessionTreeSnapshot | null;
   errorMessage: string | null;
 
   clearError: () => void;
@@ -70,6 +74,14 @@ interface ChatStoreState {
   resolveApproval: (approvalId: string, approved: boolean) => Promise<void>;
   abortRun: () => Promise<void>;
   newSession: () => Promise<void>;
+  toggleTreeDrawer: () => void;
+  setTreeDrawerOpen: (open: boolean) => void;
+  hydrateSessionTree: () => Promise<void>;
+  navigateSessionBranch: (targetId: string) => Promise<string | undefined>;
+  forkFromEntry: (
+    entryId: string,
+    position?: ForkSessionRequest["position"],
+  ) => Promise<string | undefined>;
   handleAgentEvent: (event: AgentStreamEvent) => void;
   handleBuilderStateUpdated: (snapshot: BuilderStateSnapshot) => void;
 }
@@ -124,6 +136,8 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   pendingApprovals: [],
   panelVisible: true,
   panelWidth: 380,
+  treeDrawerOpen: false,
+  sessionTree: null,
   errorMessage: null,
 
   clearError: () => set({ errorMessage: null }),
@@ -347,11 +361,13 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     try {
       await window.picodeBridge.stopBuilderTask?.().catch(() => undefined);
       const snapshot = await window.picodeBridge.newAgentSession();
+      const sessionTree = await window.picodeBridge.getSessionTree?.().catch(() => null);
       set({
         messages: [],
         activeAssistantId: null,
         isStreaming: false,
         agentState: snapshot,
+        sessionTree,
         builderState: null,
         pendingSteering: [],
         pendingFollowUp: [],
@@ -359,6 +375,92 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       });
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  toggleTreeDrawer: () => {
+    const next = !get().treeDrawerOpen;
+    set({ treeDrawerOpen: next });
+    if (next) {
+      void get().hydrateSessionTree();
+    }
+  },
+
+  setTreeDrawerOpen: (open) => {
+    set({ treeDrawerOpen: open });
+    if (open) {
+      void get().hydrateSessionTree();
+    }
+  },
+
+  hydrateSessionTree: async () => {
+    try {
+      const sessionTree = await window.picodeBridge.getSessionTree?.();
+      if (sessionTree) {
+        set({ sessionTree });
+      }
+    } catch {
+      // ignore if session tree is unavailable in mock environments
+    }
+  },
+
+  navigateSessionBranch: async (targetId) => {
+    set({ errorMessage: null });
+    try {
+      const tree = await window.picodeBridge.navigateSessionTree({ targetId });
+      const agentState = await window.picodeBridge.getAgentState?.().catch(() => null);
+      const rebuilt: ChatMessage[] = tree.activeMessages.map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        text: msg.text,
+        thinking: "",
+        toolCalls: [],
+        status: "done",
+      }));
+      set((state) => ({
+        messages: rebuilt,
+        activeAssistantId: null,
+        isStreaming: false,
+        sessionTree: tree,
+        agentState: agentState ?? state.agentState,
+        pendingSteering: [],
+        pendingFollowUp: [],
+        pendingApprovals: [],
+      }));
+      return tree.editorText;
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+      return undefined;
+    }
+  },
+
+  forkFromEntry: async (entryId, position = "at") => {
+    set({ errorMessage: null });
+    try {
+      const tree = await window.picodeBridge.forkSession({ entryId, position });
+      const agentState = await window.picodeBridge.getAgentState?.().catch(() => null);
+      const rebuilt: ChatMessage[] = tree.activeMessages.map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        text: msg.text,
+        thinking: "",
+        toolCalls: [],
+        status: "done",
+      }));
+      set((state) => ({
+        messages: rebuilt,
+        activeAssistantId: null,
+        isStreaming: false,
+        sessionTree: tree,
+        agentState: agentState ?? state.agentState,
+        pendingSteering: [],
+        pendingFollowUp: [],
+        pendingApprovals: [],
+      }));
+      return tree.editorText;
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+      return undefined;
     }
   },
 
@@ -567,6 +669,12 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         ?.getAgentState?.()
         .then((snapshot) => {
           set((s) => (s.agentState ? { agentState: snapshot } : s));
+        })
+        .catch(() => undefined);
+      void window.picodeBridge
+        ?.getSessionTree?.()
+        .then((sessionTree) => {
+          set({ sessionTree });
         })
         .catch(() => undefined);
     }

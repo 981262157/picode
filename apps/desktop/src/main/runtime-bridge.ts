@@ -15,6 +15,7 @@ import {
   type AgentStreamEvent,
   type BuilderStateSnapshot,
   type DeleteMcpServerRequest,
+  type ForkSessionRequest,
   type InlineEditRequest,
   type InlineEditResponse,
   type InsightsSummary,
@@ -23,6 +24,7 @@ import {
   type McpStateSnapshot,
   type ResolveApprovalRequest,
   type SaveMcpServerRequest,
+  type SessionTreeSnapshot,
   type StartBuilderTaskRequest,
   type ToggleMcpServerRequest,
   type UpdateAgentConfigRequest,
@@ -202,6 +204,24 @@ export class DesktopRuntimeBridge {
   async newSession(): Promise<AgentStateSnapshot> {
     const host = await this.ensureHost();
     return host.newSession();
+  }
+
+  async getSessionTree(): Promise<SessionTreeSnapshot> {
+    const host = await this.ensureHost();
+    return host.getSessionTree();
+  }
+
+  async navigateSessionTree(targetId: string): Promise<SessionTreeSnapshot> {
+    const host = await this.ensureHost();
+    return host.navigateSessionTree(targetId);
+  }
+
+  async forkSession(
+    entryId: string,
+    position: ForkSessionRequest["position"] = "at",
+  ): Promise<SessionTreeSnapshot> {
+    const host = await this.ensureHost();
+    return host.forkSession(entryId, position);
   }
 
   async updateConfig(req: UpdateAgentConfigRequest): Promise<AgentStateSnapshot> {

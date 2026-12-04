@@ -43,6 +43,11 @@ import type {
 import type { PreviewBounds, PreviewNavigateRequest, PreviewStateSnapshot } from "./preview.js";
 import type { GetRunOptionsResponse, StartRunRequest, StartRunResponse } from "./runner.js";
 import type {
+  ForkSessionRequest,
+  NavigateSessionTreeRequest,
+  SessionTreeSnapshot,
+} from "./session-tree.js";
+import type {
   DeleteCustomProviderRequest,
   SaveProviderConfigRequest,
   SettingsState,
@@ -146,6 +151,9 @@ export const IPC_CHANNELS = {
   TELEMETRY_GET_INSIGHTS: "picode:telemetry:getInsights",
   TELEMETRY_CLEAR: "picode:telemetry:clear",
   TELEMETRY_UPDATED: "picode:telemetry:updated",
+  SESSION_GET_TREE: "picode:session:getTree",
+  SESSION_NAVIGATE_TREE: "picode:session:navigateTree",
+  SESSION_FORK: "picode:session:fork",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -252,6 +260,9 @@ export interface PicodeBridge {
   getTelemetryInsights: () => Promise<InsightsSummary>;
   clearTelemetryTraces: () => Promise<InsightsSummary>;
   onTelemetryUpdated: (listener: (summary: InsightsSummary) => void) => () => void;
+  getSessionTree: () => Promise<SessionTreeSnapshot>;
+  navigateSessionTree: (req: NavigateSessionTreeRequest) => Promise<SessionTreeSnapshot>;
+  forkSession: (req: ForkSessionRequest) => Promise<SessionTreeSnapshot>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */
