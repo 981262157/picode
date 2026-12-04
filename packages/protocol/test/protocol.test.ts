@@ -5,6 +5,7 @@ import {
   AgentStreamEventSchema,
   ChangeSetMutationResultSchema,
   ChangeSetSnapshotSchema,
+  ContextPackResultSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
   DiagnosticItemSchema,
@@ -12,6 +13,7 @@ import {
   FsWatchEventSchema,
   fileUriToPath,
   GetRunOptionsResponseSchema,
+  IndexedSymbolSchema,
   isSameNormalizedPath,
   ListDirResponseSchema,
   LspCompletionResultSchema,
@@ -21,6 +23,7 @@ import {
   normalizePathSlashes,
   PendingApprovalSchema,
   PingRequestSchema,
+  ProjectRuleSchema,
   parseSchema,
   pathToFileUri,
   ReadFileResponseSchema,
@@ -442,6 +445,51 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         label: "src/index.ts",
         commandLine: "& 'node' 'src/index.ts'",
         terminalInfo: { id: "run-2", shell: "run", cwd: "D:/vscode/picode" },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates rules and context-pack schemas", () => {
+    expect(
+      validateSchema(ProjectRuleSchema, {
+        id: "project-rule:electron-ipc",
+        name: "electron-ipc",
+        source: "project-rule",
+        relPath: ".picode/rules/electron-ipc.md",
+        description: "IPC contract guideline",
+        mode: "glob",
+        globs: ["apps/desktop/src/renderer/**/*.tsx"],
+        body: "Always call window.picodeBridge.",
+        estimatedTokens: 12,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(IndexedSymbolSchema, {
+        relPath: "src/index.ts",
+        name: "startServer",
+        kind: "function",
+        line: 12,
+        signature: "export async function startServer(port: number): Promise<void>",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(ContextPackResultSchema, {
+        items: [
+          {
+            id: "rule:agents-md",
+            tier: "P0",
+            kind: "rule",
+            title: "AGENTS.md",
+            relPath: "AGENTS.md",
+            content: "Follow TypeBox schema rules.",
+            tokens: 8,
+          },
+        ],
+        droppedIds: [],
+        totalTokens: 8,
+        budgetTokens: 4000,
+        systemPromptAddon: "Follow TypeBox schema rules.",
+        userContextPrefix: "",
       }).ok,
     ).toBe(true);
   });

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -126,7 +126,14 @@ async function runSmokeVerification(
   let mockServer: ReturnType<typeof createServer> | undefined;
   let capturedSmokeImageInRequest = false;
   let capturedSmokeLogInRequest = false;
+  let capturedSmokeRuleInRequest = false;
   try {
+    mkdirSync(join(smokeWorkspace, ".picode", "rules"), { recursive: true });
+    writeFileSync(
+      join(smokeWorkspace, ".picode", "rules", "smoke-ts.md"),
+      '---\ndescription: "Smoke TS rule"\nmode: "glob"\nglobs: ["**/*.ts"]\n---\nSMOKE_PICODE_RULE_MARKER\n',
+      "utf8",
+    );
     mockServer = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(Buffer.from(c)));
@@ -137,6 +144,9 @@ async function runSmokeVerification(
         }
         if (body.includes("SMOKE_LOG_MARKER_789")) {
           capturedSmokeLogInRequest = true;
+        }
+        if (body.includes("SMOKE_PICODE_RULE_MARKER")) {
+          capturedSmokeRuleInRequest = true;
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
@@ -1186,6 +1196,7 @@ async function runSmokeVerification(
           ...chatSmoke,
           capturedSmokeImageInRequest,
           capturedSmokeLogInRequest,
+          capturedSmokeRuleInRequest,
         },
         diagnosticsSmoke,
         lspSmoke,
@@ -1228,6 +1239,7 @@ async function runSmokeVerification(
       chatSmoke.sentAttachmentsRendered &&
       capturedSmokeImageInRequest &&
       capturedSmokeLogInRequest &&
+      capturedSmokeRuleInRequest &&
       chatSmoke.toolCardDone &&
       chatSmoke.replyVerified &&
       chatSmoke.newChatCleared &&

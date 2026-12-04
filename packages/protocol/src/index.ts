@@ -108,6 +108,26 @@ export {
   pathToFileUri,
 } from "./path-utils.js";
 export {
+  type ContextItemKind,
+  ContextItemKindSchema,
+  type ContextPackItem,
+  ContextPackItemSchema,
+  type ContextPackResult,
+  ContextPackResultSchema,
+  type ContextPriorityTier,
+  ContextPriorityTierSchema,
+  type IndexedSymbol,
+  type IndexedSymbolKind,
+  IndexedSymbolSchema,
+  type ProjectRule,
+  ProjectRuleSchema,
+  type RuleMode,
+  RuleModeSchema,
+  type RuleSource,
+  RuleSourceSchema,
+  type SymbolKindSchema,
+} from "./rules.js";
+export {
   type GetRunOptionsResponse,
   GetRunOptionsResponseSchema,
   type PackageManagerKind,

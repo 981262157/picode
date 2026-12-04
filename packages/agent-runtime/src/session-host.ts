@@ -18,6 +18,8 @@ import type {
   ThinkingLevel,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
+import { createCompactAnchorExtension } from "./inline-extensions/compact-anchor.js";
+import { createRulesInjectorExtension } from "./inline-extensions/rules-injector.js";
 import {
   createSafetyGuardExtension,
   type FileMutationHookEvent,
@@ -41,6 +43,12 @@ export interface PiSessionHostOptions {
     event: FileMutationResultHookEvent & { sessionId: string },
   ) => void | Promise<void>;
   onRunStarting?: (event: { sessionId: string; promptText: string }) => void | Promise<void>;
+  /** Dynamic getter for open editor relative paths used for `.picode/rules` glob matching. */
+  getOpenFiles?: () => readonly string[];
+  /** Dynamic getter for formatted active workspace diagnostics (`@problems`). */
+  getProblemsSummary?: () => string | undefined;
+  /** Dynamic getter for extra compaction anchors (pending ChangeSet files, active targets). */
+  getWorkspaceAnchors?: () => readonly string[];
 }
 
 interface PendingApprovalEntry {
@@ -104,6 +112,9 @@ export class PiSessionHost {
   private readonly onBeforeFileMutation?: PiSessionHostOptions["onBeforeFileMutation"];
   private readonly onAfterFileMutation?: PiSessionHostOptions["onAfterFileMutation"];
   private readonly onRunStarting?: PiSessionHostOptions["onRunStarting"];
+  private readonly getOpenFiles?: PiSessionHostOptions["getOpenFiles"];
+  private readonly getProblemsSummary?: PiSessionHostOptions["getProblemsSummary"];
+  private readonly getWorkspaceAnchors?: PiSessionHostOptions["getWorkspaceAnchors"];
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
 
   private runtime: AgentSessionRuntime | null = null;
@@ -125,6 +136,9 @@ export class PiSessionHost {
     this.onBeforeFileMutation = options.onBeforeFileMutation;
     this.onAfterFileMutation = options.onAfterFileMutation;
     this.onRunStarting = options.onRunStarting;
+    this.getOpenFiles = options.getOpenFiles;
+    this.getProblemsSummary = options.getProblemsSummary;
+    this.getWorkspaceAnchors = options.getWorkspaceAnchors;
     this.permissionMode = options.settingsService.getPermissionMode();
   }
 
@@ -275,6 +289,16 @@ export class PiSessionHost {
                   reason: blocked.reason,
                 });
               },
+            }),
+            createRulesInjectorExtension({
+              workspaceRoot: cwd,
+              agentDir,
+              getTargetPaths: () => this.getOpenFiles?.() ?? [],
+              getProblemsSummary: () => this.getProblemsSummary?.(),
+            }),
+            createCompactAnchorExtension({
+              workspaceRoot: cwd,
+              getWorkspaceAnchors: () => this.getWorkspaceAnchors?.() ?? [],
             }),
           ],
         },

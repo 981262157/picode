@@ -77,6 +77,7 @@ export class DesktopDiagnosticsService {
   private readonly watchDebounceMs: number;
   private readonly unsubscribeStore: () => void;
   private readonly recentSelfWrites = new Map<string, number>();
+  private readonly openDocumentPaths = new Set<string>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
@@ -111,9 +112,14 @@ export class DesktopDiagnosticsService {
     return this.store.getSnapshot();
   }
 
+  getOpenRelPaths(): string[] {
+    return [...this.openDocumentPaths];
+  }
+
   setWorkspaceRoot(rootPath: string | null): DiagnosticsSnapshot {
     this.clearPendingTimer();
     this.recentSelfWrites.clear();
+    this.openDocumentPaths.clear();
     this.lspSupervisor.setWorkspaceRoot(rootPath);
     const snapshot = this.store.setWorkspaceRoot(rootPath);
     if (rootPath && !this.disposed) {
@@ -175,6 +181,7 @@ export class DesktopDiagnosticsService {
     if (this.disposed) {
       return;
     }
+    this.openDocumentPaths.add(normalizePathSlashes(request.relPath));
     await this.lspSupervisor.didOpen(request);
   }
 
@@ -196,6 +203,7 @@ export class DesktopDiagnosticsService {
     if (this.disposed) {
       return;
     }
+    this.openDocumentPaths.delete(normalizePathSlashes(request.relPath));
     await this.lspSupervisor.didClose(request);
   }
 

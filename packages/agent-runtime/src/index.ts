@@ -1,4 +1,14 @@
 export {
+  buildWorkspaceAnchorsSection,
+  type CompactAnchorOptions,
+  createCompactAnchorExtension,
+} from "./inline-extensions/compact-anchor.js";
+export {
+  buildContextBundleForTurn,
+  createRulesInjectorExtension,
+  type RulesInjectorOptions,
+} from "./inline-extensions/rules-injector.js";
+export {
   classifyShellCommand,
   createSafetyGuardExtension,
   type FileMutationHookEvent,

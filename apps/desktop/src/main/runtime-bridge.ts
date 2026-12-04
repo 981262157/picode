@@ -65,6 +65,25 @@ export class DesktopRuntimeBridge {
               this.diagnosticsService.notifyFilesystemMutation(relPath);
             }
           },
+          getOpenFiles: () => this.diagnosticsService.getOpenRelPaths(),
+          getProblemsSummary: () => {
+            const items = this.diagnosticsService.getSnapshot().items;
+            if (items.length === 0) return "No active workspace diagnostics.";
+            return items
+              .slice(0, 20)
+              .map(
+                (item) =>
+                  `${item.file}:${item.line}:${item.column} [${item.severity}] ${item.message}`,
+              )
+              .join("\n");
+          },
+          getWorkspaceAnchors: () => {
+            const snapshot = this.checkpointStore.getSnapshot();
+            if (snapshot.files.length === 0) return [];
+            return [
+              `Pending ChangeSet files: ${snapshot.files.map((f) => `${f.relPath} (${f.status})`).join(", ")}`,
+            ];
+          },
         });
       })();
     }

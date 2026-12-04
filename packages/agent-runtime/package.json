@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@picode/context-engine": "*",
     "@picode/protocol": "*",
     "typebox": "1.3.27"
   }
