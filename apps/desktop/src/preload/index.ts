@@ -11,6 +11,7 @@ import {
   type CreateTerminalRequest,
   type DeleteCustomProviderRequest,
   type DeleteEntryRequest,
+  type DeleteMcpServerRequest,
   type DiagnosticsSnapshot,
   type FsWatchEvent,
   type GetRunOptionsResponse,
@@ -30,6 +31,7 @@ import {
   type LspDidSaveRequest,
   type LspDocumentPositionRequest,
   type LspHoverResult,
+  type McpStateSnapshot,
   type OpenWorkspaceDialogResult,
   type PicodeBridge,
   type PingRequest,
@@ -42,6 +44,7 @@ import {
   type RollbackCheckpointRequest,
   type RunProjectCheckRequest,
   type RuntimeInfo,
+  type SaveMcpServerRequest,
   type SaveProviderConfigRequest,
   type SettingsState,
   type SetWorkspaceRootRequest,
@@ -53,6 +56,7 @@ import {
   type TerminalInfo,
   type TestProviderConnectionRequest,
   type TestProviderConnectionResult,
+  type ToggleMcpServerRequest,
   type UpdateAgentConfigRequest,
   type UpdateSettingsRequest,
   type WorkspaceInfo,
@@ -202,6 +206,13 @@ const bridge: PicodeBridge = {
     subscribeEvent(IPC_CHANNELS.BUILDER_STATE_UPDATED, listener),
   listContextMentions: (): Promise<ListContextMentionsResponse> =>
     ipcRenderer.invoke(IPC_CHANNELS.CONTEXT_LIST_MENTIONS),
+  getMcpState: (): Promise<McpStateSnapshot> => ipcRenderer.invoke(IPC_CHANNELS.MCP_GET_STATE),
+  saveMcpServer: (req: SaveMcpServerRequest): Promise<McpStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.MCP_SAVE_SERVER, req),
+  toggleMcpServer: (req: ToggleMcpServerRequest): Promise<McpStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.MCP_TOGGLE_SERVER, req),
+  deleteMcpServer: (req: DeleteMcpServerRequest): Promise<McpStateSnapshot> =>
+    ipcRenderer.invoke(IPC_CHANNELS.MCP_DELETE_SERVER, req),
 };
 
 contextBridge.exposeInMainWorld("picodeBridge", bridge);

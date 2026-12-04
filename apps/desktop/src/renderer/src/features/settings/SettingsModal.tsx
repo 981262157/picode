@@ -1,8 +1,9 @@
-import { Cpu, KeyRound, Palette, ShieldCheck, X } from "lucide-react";
+import { Cpu, KeyRound, Palette, Plug, ShieldCheck, X } from "lucide-react";
 import { useEffect } from "react";
 import { useI18n } from "../../i18n";
 import { type SettingsTab, useSettingsStore } from "../../stores/settings-store";
 import { AppearanceTab } from "./AppearanceTab";
+import { McpTab } from "./McpTab";
 import { ModelsTab } from "./ModelsTab";
 import { ProvidersTab } from "./ProvidersTab";
 
@@ -32,6 +33,7 @@ export function SettingsModal() {
   const navItems: Array<{ id: SettingsTab; label: string; icon: typeof KeyRound }> = [
     { id: "providers", label: t.settings.tabProviders, icon: KeyRound },
     { id: "models", label: t.settings.tabModels, icon: Cpu },
+    { id: "mcp", label: t.settings.tabMcp, icon: Plug },
     { id: "appearance", label: t.settings.tabAppearance, icon: Palette },
   ];
 
@@ -109,6 +111,7 @@ export function SettingsModal() {
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
             {settingsTab === "providers" && <ProvidersTab />}
             {settingsTab === "models" && <ModelsTab />}
+            {settingsTab === "mcp" && <McpTab />}
             {settingsTab === "appearance" && <AppearanceTab />}
           </main>
         </div>

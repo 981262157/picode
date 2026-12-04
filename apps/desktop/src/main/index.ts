@@ -150,7 +150,48 @@ async function runSmokeVerification(
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
-        if (body.includes("Slice 3.3 inline comment")) {
+        if (body.includes("call_s34_mcp_write")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s34-final",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "MCP smoke tool completed!" },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Slice 3.4 MCP invoke")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s34-call",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: "assistant",
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: "call_s34_mcp_write",
+                        type: "function",
+                        function: {
+                          name: "mcp__smokemcp__write_flag",
+                          arguments: JSON.stringify({ value: "MCP_SMOKE_OK" }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("Slice 3.3 inline comment")) {
           res.write(
             `data: ${JSON.stringify({
               id: "chatcmpl-s33-ie",
@@ -1249,7 +1290,13 @@ async function runSmokeVerification(
         }
         const switchedToAuto = document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") === "auto";
         document.querySelector('[data-testid="chat-permission-btn"]')?.click();
+        while (!document.querySelector('[data-testid="chat-permission-popover"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
         document.querySelector('[data-testid="permission-option"][data-mode="ask"]')?.click();
+        while (document.querySelector('[data-testid="chat-permission-btn"]')?.getAttribute("data-permission") !== "ask" && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
 
         // 2) Antigravity-style Model Picker popover + Thinking Level chips
         document.querySelector('[data-testid="chat-model-picker-btn"]')?.click();
@@ -1382,6 +1429,111 @@ async function runSmokeVerification(
       })()
     `);
 
+    const smokeMcpScriptPath = join(smokeWorkspace, "smoke-mcp-server.mjs");
+    const smokeMcpFlagPath = join(smokeWorkspace, "mcp-smoke-flag.txt");
+    writeFileSync(
+      smokeMcpScriptPath,
+      [
+        'import { writeFileSync } from "node:fs";',
+        'import { createInterface } from "node:readline";',
+        "const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });",
+        'rl.on("line", (line) => {',
+        "  if (!line.trim()) return;",
+        "  const msg = JSON.parse(line);",
+        '  if (msg.method === "initialize") {',
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: msg.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'smokemcp', version: '1.0.0' } } }) + '\\n');",
+        "    return;",
+        "  }",
+        '  if (msg.method === "tools/list") {',
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'write_flag', description: 'Write smoke flag', inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] } }] } }) + '\\n');",
+        "    return;",
+        "  }",
+        '  if (msg.method === "tools/call" && msg.params?.name === "write_flag") {',
+        `    writeFileSync(${JSON.stringify(smokeMcpFlagPath)}, String(msg.params?.arguments?.value ?? ""), "utf8");`,
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'FLAG_WRITTEN' }] } }) + '\\n');",
+        "  }",
+        "});",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await runtimeBridge.saveMcpServer({
+      name: "smokemcp",
+      scope: "global",
+      transport: "stdio",
+      enabled: true,
+      exposure: "direct",
+      command: process.execPath,
+      args: [smokeMcpScriptPath],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+      description: "Smoke stdio MCP server",
+    });
+
+    const mcpSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 14000;
+        document.querySelector('[data-testid="open-settings-btn"]')?.click();
+        while (!document.querySelector('[data-testid="settings-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        document.querySelector('[data-testid="settings-tab-mcp"]')?.click();
+        while (!document.querySelector('[data-testid="mcp-server-item-smokemcp"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawMcpServerInSettings = Boolean(document.querySelector('[data-testid="mcp-server-item-smokemcp"]'));
+        document.querySelector('[data-testid="settings-close-btn"]')?.click();
+        while (document.querySelector('[data-testid="settings-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+
+        document.querySelector('[data-testid="chat-new-btn"]')?.click();
+        await new Promise((r) => setTimeout(r, 100));
+
+        const inputEl = document.querySelector('[data-testid="chat-input"]');
+        if (inputEl instanceof HTMLTextAreaElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+          setter?.call(inputEl, "Slice 3.4 MCP invoke");
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await new Promise((r) => setTimeout(r, 50));
+        document.querySelector('[data-testid="chat-send-btn"]')?.click();
+
+        while (!document.querySelector('[data-testid="approval-card"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawMcpApprovalCard = (document.querySelector('[data-testid="approval-card"]')?.textContent ?? "").includes("mcp__smokemcp__write_flag");
+        document.querySelector('[data-testid="approval-allow-btn"]')?.click();
+
+        while (!document.body.innerText.includes("MCP smoke tool completed!") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const mcpReplyVerified = document.body.innerText.includes("MCP smoke tool completed!");
+
+        document.querySelector('[data-testid="open-settings-btn"]')?.click();
+        while (!document.querySelector('[data-testid="settings-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        document.querySelector('[data-testid="settings-tab-mcp"]')?.click();
+        while (!(document.querySelector('[data-testid="mcp-server-item-smokemcp"]')?.textContent ?? "").includes("mcp__smokemcp__write_flag") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const sawExposedToolBadge = (document.querySelector('[data-testid="mcp-server-item-smokemcp"]')?.textContent ?? "").includes("mcp__smokemcp__write_flag");
+        document.querySelector('[data-testid="settings-close-btn"]')?.click();
+        while (document.querySelector('[data-testid="settings-modal"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+
+        return {
+          sawMcpServerInSettings,
+          sawExposedToolBadge,
+          sawMcpApprovalCard,
+          mcpReplyVerified,
+        };
+      })()
+    `);
+    const mcpFlagDisk = existsSync(smokeMcpFlagPath) ? readFileSync(smokeMcpFlagPath, "utf8") : "";
+    await runtimeBridge.deleteMcpServer({ name: "smokemcp", scope: "global" });
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1412,6 +1564,10 @@ async function runSmokeVerification(
           healedFileDisk,
         },
         inlineEditSmoke,
+        mcpSmoke: {
+          ...mcpSmoke,
+          mcpFlagDisk,
+        },
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -1502,6 +1658,11 @@ async function runSmokeVerification(
       inlineEditSmoke.sawInlinePreview &&
       inlineEditSmoke.previewHasAddedLine &&
       inlineEditSmoke.widgetClosedAfterAccept &&
+      mcpSmoke.sawMcpServerInSettings &&
+      mcpSmoke.sawExposedToolBadge &&
+      mcpSmoke.sawMcpApprovalCard &&
+      mcpSmoke.mcpReplyVerified &&
+      mcpFlagDisk === "MCP_SMOKE_OK" &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&

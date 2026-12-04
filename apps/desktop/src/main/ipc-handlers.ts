@@ -5,6 +5,7 @@ import {
   CreateTerminalRequestSchema,
   DeleteCustomProviderRequestSchema,
   DeleteEntryRequestSchema,
+  DeleteMcpServerRequestSchema,
   InlineEditRequestSchema,
   IPC_CHANNELS,
   KillTerminalRequestSchema,
@@ -27,11 +28,13 @@ import {
   RunProjectCheckRequestSchema,
   type RuntimeInfo,
   RuntimeInfoSchema,
+  SaveMcpServerRequestSchema,
   SaveProviderConfigRequestSchema,
   SetWorkspaceRootRequestSchema,
   StartBuilderTaskRequestSchema,
   StartRunRequestSchema,
   TestProviderConnectionRequestSchema,
+  ToggleMcpServerRequestSchema,
   UpdateAgentConfigRequestSchema,
   UpdateSettingsRequestSchema,
   WriteFileRequestSchema,
@@ -423,5 +426,24 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.CONTEXT_LIST_MENTIONS, () => {
     return runtimeBridge.listContextMentions();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MCP_GET_STATE, () => {
+    return runtimeBridge.getMcpState();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MCP_SAVE_SERVER, (_event, rawPayload: unknown) => {
+    const req = parseSchema(SaveMcpServerRequestSchema, rawPayload, "SaveMcpServerRequest");
+    return runtimeBridge.saveMcpServer(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MCP_TOGGLE_SERVER, (_event, rawPayload: unknown) => {
+    const req = parseSchema(ToggleMcpServerRequestSchema, rawPayload, "ToggleMcpServerRequest");
+    return runtimeBridge.toggleMcpServer(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MCP_DELETE_SERVER, (_event, rawPayload: unknown) => {
+    const req = parseSchema(DeleteMcpServerRequestSchema, rawPayload, "DeleteMcpServerRequest");
+    return runtimeBridge.deleteMcpServer(req);
   });
 }

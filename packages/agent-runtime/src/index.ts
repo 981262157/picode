@@ -5,6 +5,12 @@ export {
   createCompactAnchorExtension,
 } from "./inline-extensions/compact-anchor.js";
 export {
+  classifyMcpToolCall,
+  createMcpPolicyExtension,
+  type McpPolicyOptions,
+  type McpToolClassification,
+} from "./inline-extensions/mcp-policy.js";
+export {
   buildContextBundleForTurn,
   createRulesInjectorExtension,
   listWorkspaceContextMentions,
@@ -23,6 +29,7 @@ export {
   createToolGuardExtension,
   type ToolGuardOptions,
 } from "./inline-extensions/tool-guard.js";
+export { McpConfigService } from "./mcp-service.js";
 export {
   BuilderOrchestrator,
   type BuilderOrchestratorOptions,

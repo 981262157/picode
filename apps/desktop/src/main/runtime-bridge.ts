@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import {
   BuilderOrchestrator,
   listWorkspaceContextMentions,
+  McpConfigService,
   PiSessionHost,
 } from "@picode/agent-runtime";
 import {
@@ -10,12 +11,16 @@ import {
   type AgentStateSnapshot,
   type AgentStreamEvent,
   type BuilderStateSnapshot,
+  type DeleteMcpServerRequest,
   type InlineEditRequest,
   type InlineEditResponse,
   isSameNormalizedPath,
   type ListContextMentionsResponse,
+  type McpStateSnapshot,
   type ResolveApprovalRequest,
+  type SaveMcpServerRequest,
   type StartBuilderTaskRequest,
+  type ToggleMcpServerRequest,
   type UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import type { CheckpointStore } from "./checkpoint-store.js";
@@ -237,6 +242,53 @@ export class DesktopRuntimeBridge {
       agentDir: credentialsStore.getAgentDir(),
       problemCount: this.diagnosticsService.getSnapshot().items.length,
     });
+  }
+
+  async getMcpState(): Promise<McpStateSnapshot> {
+    if (this.hostPromise) {
+      const host = await this.hostPromise.catch(() => null);
+      if (host) return host.getMcpState();
+    }
+    const credentialsStore = await this.credentialsStorePromise;
+    return new McpConfigService({ agentDir: credentialsStore.getAgentDir() }).getSnapshot(
+      this.currentCwd,
+    );
+  }
+
+  async saveMcpServer(req: SaveMcpServerRequest): Promise<McpStateSnapshot> {
+    const credentialsStore = await this.credentialsStorePromise;
+    const mcpService = new McpConfigService({ agentDir: credentialsStore.getAgentDir() });
+    mcpService.saveServer(this.currentCwd, req);
+    if (this.hostPromise) {
+      const host = await this.ensureHost();
+      await host.syncFromSettings();
+      return host.getMcpState();
+    }
+    return mcpService.getSnapshot(this.currentCwd);
+  }
+
+  async toggleMcpServer(req: ToggleMcpServerRequest): Promise<McpStateSnapshot> {
+    const credentialsStore = await this.credentialsStorePromise;
+    const mcpService = new McpConfigService({ agentDir: credentialsStore.getAgentDir() });
+    mcpService.toggleServer(this.currentCwd, req);
+    if (this.hostPromise) {
+      const host = await this.ensureHost();
+      await host.syncFromSettings();
+      return host.getMcpState();
+    }
+    return mcpService.getSnapshot(this.currentCwd);
+  }
+
+  async deleteMcpServer(req: DeleteMcpServerRequest): Promise<McpStateSnapshot> {
+    const credentialsStore = await this.credentialsStorePromise;
+    const mcpService = new McpConfigService({ agentDir: credentialsStore.getAgentDir() });
+    mcpService.deleteServer(this.currentCwd, req);
+    if (this.hostPromise) {
+      const host = await this.ensureHost();
+      await host.syncFromSettings();
+      return host.getMcpState();
+    }
+    return mcpService.getSnapshot(this.currentCwd);
   }
 
   async dispose(): Promise<void> {

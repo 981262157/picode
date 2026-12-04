@@ -1,16 +1,20 @@
 import type {
   DeleteCustomProviderRequest,
+  DeleteMcpServerRequest,
+  McpStateSnapshot,
+  SaveMcpServerRequest,
   SaveProviderConfigRequest,
   SettingsState,
   TestProviderConnectionRequest,
   TestProviderConnectionResult,
+  ToggleMcpServerRequest,
   UiLocale,
   UiTheme,
   UpdateSettingsRequest,
 } from "@picode/protocol";
 import { create } from "zustand";
 
-export type SettingsTab = "providers" | "models" | "appearance";
+export type SettingsTab = "providers" | "models" | "mcp" | "appearance";
 
 function applyDomTheme(theme: UiTheme): void {
   if (typeof document !== "undefined") {
@@ -20,6 +24,7 @@ function applyDomTheme(theme: UiTheme): void {
 
 interface SettingsStoreState {
   settings: SettingsState | null;
+  mcpState: McpStateSnapshot | null;
   theme: UiTheme;
   locale: UiLocale;
   loading: boolean;
@@ -31,6 +36,10 @@ interface SettingsStoreState {
   errorMessage: string | null;
 
   hydrateSettings: () => Promise<void>;
+  hydrateMcpState: () => Promise<void>;
+  saveMcpServer: (req: SaveMcpServerRequest) => Promise<void>;
+  toggleMcpServer: (req: ToggleMcpServerRequest) => Promise<void>;
+  deleteMcpServer: (req: DeleteMcpServerRequest) => Promise<void>;
   saveProviderConfig: (req: SaveProviderConfigRequest) => Promise<void>;
   deleteCustomProvider: (req: DeleteCustomProviderRequest) => Promise<void>;
   testProviderConnection: (
@@ -45,6 +54,7 @@ interface SettingsStoreState {
 
 export const useSettingsStore = create<SettingsStoreState>((set) => ({
   settings: null,
+  mcpState: null,
   theme: "dark",
   locale: "en",
   loading: false,
@@ -123,6 +133,54 @@ export const useSettingsStore = create<SettingsStoreState>((set) => ({
       };
       set({ testing: false, lastTestResult: failed, errorMessage: message });
       return failed;
+    }
+  },
+
+  hydrateMcpState: async () => {
+    try {
+      const mcpState = await window.picodeBridge.getMcpState();
+      set({ mcpState });
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  saveMcpServer: async (req) => {
+    set({ saving: true, errorMessage: null });
+    try {
+      const mcpState = await window.picodeBridge.saveMcpServer(req);
+      set({ mcpState, saving: false });
+    } catch (err) {
+      set({
+        saving: false,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  toggleMcpServer: async (req) => {
+    set({ saving: true, errorMessage: null });
+    try {
+      const mcpState = await window.picodeBridge.toggleMcpServer(req);
+      set({ mcpState, saving: false });
+    } catch (err) {
+      set({
+        saving: false,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  deleteMcpServer: async (req) => {
+    set({ saving: true, errorMessage: null });
+    try {
+      const mcpState = await window.picodeBridge.deleteMcpServer(req);
+      set({ mcpState, saving: false });
+    } catch (err) {
+      set({
+        saving: false,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
     }
   },
 

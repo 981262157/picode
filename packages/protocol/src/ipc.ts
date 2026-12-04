@@ -34,6 +34,12 @@ import type {
   LspHoverResult,
   RunProjectCheckRequest,
 } from "./lsp.js";
+import type {
+  DeleteMcpServerRequest,
+  McpStateSnapshot,
+  SaveMcpServerRequest,
+  ToggleMcpServerRequest,
+} from "./mcp.js";
 import type { GetRunOptionsResponse, StartRunRequest, StartRunResponse } from "./runner.js";
 import type {
   DeleteCustomProviderRequest,
@@ -123,6 +129,10 @@ export const IPC_CHANNELS = {
   BUILDER_STOP: "picode:builder:stop",
   BUILDER_STATE_UPDATED: "picode:builder:stateUpdated",
   CONTEXT_LIST_MENTIONS: "picode:context:listMentions",
+  MCP_GET_STATE: "picode:mcp:getState",
+  MCP_SAVE_SERVER: "picode:mcp:saveServer",
+  MCP_TOGGLE_SERVER: "picode:mcp:toggleServer",
+  MCP_DELETE_SERVER: "picode:mcp:deleteServer",
 } as const;
 
 export const PingRequestSchema = Type.Object({
@@ -214,6 +224,10 @@ export interface PicodeBridge {
   stopBuilderTask: () => Promise<BuilderStateSnapshot>;
   onBuilderStateUpdated: (listener: (snapshot: BuilderStateSnapshot) => void) => () => void;
   listContextMentions: () => Promise<ListContextMentionsResponse>;
+  getMcpState: () => Promise<McpStateSnapshot>;
+  saveMcpServer: (req: SaveMcpServerRequest) => Promise<McpStateSnapshot>;
+  toggleMcpServer: (req: ToggleMcpServerRequest) => Promise<McpStateSnapshot>;
+  deleteMcpServer: (req: DeleteMcpServerRequest) => Promise<McpStateSnapshot>;
 }
 
 /** Validate an unknown payload against a TypeBox schema and return typed errors on failure. */

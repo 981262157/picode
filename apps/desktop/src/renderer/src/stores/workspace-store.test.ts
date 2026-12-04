@@ -101,6 +101,16 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     stopBuilderTask: vi.fn(),
     onBuilderStateUpdated: vi.fn(() => () => {}),
     listContextMentions: vi.fn(async () => ({ files: [], rules: [], problemCount: 0 })),
+    getMcpState: vi.fn(async () => ({
+      servers: [],
+      exposedTools: [],
+      errors: [],
+      globalConfigPath: "",
+      projectConfigPath: null,
+    })),
+    saveMcpServer: vi.fn(),
+    toggleMcpServer: vi.fn(),
+    deleteMcpServer: vi.fn(),
   };
 }
 

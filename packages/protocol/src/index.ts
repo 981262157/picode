@@ -122,6 +122,24 @@ export {
   RunProjectCheckRequestSchema,
 } from "./lsp.js";
 export {
+  type DeleteMcpServerRequest,
+  DeleteMcpServerRequestSchema,
+  type McpExposureMode,
+  McpExposureModeSchema,
+  type McpServerScope,
+  McpServerScopeSchema,
+  type McpServerSummary,
+  McpServerSummarySchema,
+  type McpStateSnapshot,
+  McpStateSnapshotSchema,
+  type McpTransport,
+  McpTransportSchema,
+  type SaveMcpServerRequest,
+  SaveMcpServerRequestSchema,
+  type ToggleMcpServerRequest,
+  ToggleMcpServerRequestSchema,
+} from "./mcp.js";
+export {
   fileUriToPath,
   isSameNormalizedPath,
   normalizePathSlashes,

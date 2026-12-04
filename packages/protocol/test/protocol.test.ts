@@ -9,6 +9,7 @@ import {
   ContextPackResultSchema,
   CreateEntryRequestSchema,
   CreateTerminalRequestSchema,
+  DeleteMcpServerRequestSchema,
   DiagnosticItemSchema,
   DiagnosticsSnapshotSchema,
   FsWatchEventSchema,
@@ -22,6 +23,7 @@ import {
   LspDefinitionResultSchema,
   LspDidOpenRequestSchema,
   LspHoverResultSchema,
+  McpStateSnapshotSchema,
   normalizePathSlashes,
   PendingApprovalSchema,
   PingRequestSchema,
@@ -33,6 +35,7 @@ import {
   ResizeTerminalRequestSchema,
   ResolveApprovalRequestSchema,
   RuntimeInfoSchema,
+  SaveMcpServerRequestSchema,
   SaveProviderConfigRequestSchema,
   SettingsStateSchema,
   StartBuilderTaskRequestSchema,
@@ -525,6 +528,47 @@ describe("@picode/protocol TypeBox schemas and path helpers", () => {
         files: ["src/index.ts"],
         rules: [{ name: "electron-ipc", description: "IPC rules", mode: "glob" }],
         problemCount: 2,
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("validates MCP server configuration schemas", () => {
+    expect(
+      validateSchema(SaveMcpServerRequestSchema, {
+        name: "sqlite",
+        scope: "global",
+        transport: "stdio",
+        enabled: true,
+        exposure: "direct",
+        command: "npx",
+        args: ["-y", "mcp-sqlite"],
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(DeleteMcpServerRequestSchema, {
+        name: "sqlite",
+        scope: "global",
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateSchema(McpStateSnapshotSchema, {
+        servers: [
+          {
+            name: "sqlite",
+            scope: "global",
+            transport: "stdio",
+            enabled: true,
+            exposure: "direct",
+            command: "npx",
+            args: ["-y", "mcp-sqlite"],
+            tools: ["mcp__sqlite__read_query", "mcp__sqlite__write_query"],
+            status: "connected",
+          },
+        ],
+        exposedTools: ["mcp__sqlite__read_query", "mcp__sqlite__write_query"],
+        errors: [],
+        globalConfigPath: "D:/agent/mcp.json",
+        projectConfigPath: null,
       }).ok,
     ).toBe(true);
   });

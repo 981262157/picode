@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -7,6 +8,7 @@ import {
   createAgentSessionFromServices,
   createAgentSessionRuntime,
   createAgentSessionServices,
+  createMcpExtension,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type {
@@ -17,17 +19,21 @@ import type {
   AgentStreamEvent,
   InlineEditRequest,
   InlineEditResponse,
+  McpStateSnapshot,
   ThinkingLevel,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
 import { runPiInlineEdit } from "./inline-edit.js";
 import { createCompactAnchorExtension } from "./inline-extensions/compact-anchor.js";
+import { createMcpPolicyExtension } from "./inline-extensions/mcp-policy.js";
 import { createRulesInjectorExtension } from "./inline-extensions/rules-injector.js";
 import {
   createSafetyGuardExtension,
   type FileMutationHookEvent,
   type FileMutationResultHookEvent,
+  type SafetyApprovalRequest,
 } from "./inline-extensions/safety-guard.js";
+import { McpConfigService } from "./mcp-service.js";
 import type { SettingsCenterService } from "./settings-service.js";
 import { abortSessionRun, dispatchSessionInput } from "./steering-adapter.js";
 
@@ -119,6 +125,7 @@ export class PiSessionHost {
   private readonly onBeforeFileMutation?: PiSessionHostOptions["onBeforeFileMutation"];
   private readonly onAfterFileMutation?: PiSessionHostOptions["onAfterFileMutation"];
   private readonly onRunStarting?: PiSessionHostOptions["onRunStarting"];
+  private readonly mcpConfigService: McpConfigService;
   private readonly getOpenFiles?: PiSessionHostOptions["getOpenFiles"];
   private readonly getProblemsSummary?: PiSessionHostOptions["getProblemsSummary"];
   private readonly getAfterMutationDiagnostics?: PiSessionHostOptions["getAfterMutationDiagnostics"];
@@ -140,6 +147,7 @@ export class PiSessionHost {
   private constructor(options: PiSessionHostOptions) {
     this.settingsService = options.settingsService;
     this.agentDir = options.agentDir;
+    this.mcpConfigService = new McpConfigService({ agentDir: options.agentDir });
     this.cwd = options.cwd ?? homedir();
     this.onEvent = options.onEvent;
     this.onBeforeFileMutation = options.onBeforeFileMutation;
@@ -247,6 +255,100 @@ export class PiSessionHost {
       const modelRuntime = this.settingsService.getModelRuntime();
       const settingsManager = this.settingsService.getSettingsManager();
 
+      const requestApproval = async (
+        req: SafetyApprovalRequest,
+        fallbackSessionId: string,
+      ): Promise<boolean> => {
+        const sessionId = this.runtime?.session.sessionId ?? fallbackSessionId;
+        if (this.disposed) {
+          return false;
+        }
+        this.flushPendingDeltas();
+        return new Promise<boolean>((resolve) => {
+          this.pendingApprovals.set(req.approvalId, {
+            sessionId,
+            toolCallId: req.toolCallId,
+            resolve,
+          });
+          this.emitEvent({
+            type: "approval_requested",
+            sessionId,
+            approval: {
+              approvalId: req.approvalId,
+              sessionId,
+              toolCallId: req.toolCallId,
+              toolName: req.toolName,
+              riskLevel: "confirm",
+              reason: req.reason,
+              ...(req.command !== undefined ? { command: req.command } : {}),
+              ...(req.targetPath !== undefined ? { targetPath: req.targetPath } : {}),
+              createdAt: Date.now(),
+            },
+          });
+        });
+      };
+
+      const emitBlocked = (
+        blocked: { toolCallId: string; toolName: string; reason: string },
+        fallbackSessionId: string,
+      ) => {
+        const sessionId = this.runtime?.session.sessionId ?? fallbackSessionId;
+        this.flushPendingDeltas();
+        this.emitEvent({
+          type: "tool_blocked",
+          sessionId,
+          toolCallId: blocked.toolCallId,
+          toolName: blocked.toolName,
+          reason: blocked.reason,
+        });
+      };
+
+      const mcpLoaded = this.mcpConfigService.toLoadedMcpConfig(cwd);
+      const extensionFactories = [
+        createSafetyGuardExtension({
+          workspaceRoot: cwd,
+          getPermissionMode: () => this.permissionMode,
+          onApprovalRequired: (req) => requestApproval(req, sessionManager.getSessionId()),
+          onBeforeFileMutation: async (ev) => {
+            const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
+            await this.onBeforeFileMutation?.({ ...ev, sessionId });
+          },
+          onAfterFileMutation: async (ev) => {
+            const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
+            await this.onAfterFileMutation?.({ ...ev, sessionId });
+          },
+          getAfterMutationDiagnostics: (relPath) => this.getAfterMutationDiagnostics?.(relPath),
+          onBlocked: (blocked) => emitBlocked(blocked, sessionManager.getSessionId()),
+        }),
+        createMcpPolicyExtension({
+          getPermissionMode: () => this.permissionMode,
+          onApprovalRequired: (req) => requestApproval(req, sessionManager.getSessionId()),
+          onBlocked: (blocked) => emitBlocked(blocked, sessionManager.getSessionId()),
+        }),
+        createRulesInjectorExtension({
+          workspaceRoot: cwd,
+          agentDir,
+          getTargetPaths: () => this.getOpenFiles?.() ?? [],
+          getProblemsSummary: () => this.getProblemsSummary?.(),
+        }),
+        createCompactAnchorExtension({
+          workspaceRoot: cwd,
+          getWorkspaceAnchors: () => this.getWorkspaceAnchors?.() ?? [],
+        }),
+        ...(mcpLoaded.servers.some((s) => s.config.enabled !== false)
+          ? [
+              {
+                name: "mcp",
+                factory: createMcpExtension({
+                  logPath: join(agentDir, "mcp.log"),
+                  startupWaitMs: 4000,
+                  loadConfig: () => this.mcpConfigService.toLoadedMcpConfig(cwd),
+                }),
+              },
+            ]
+          : []),
+      ];
+
       const services = await createAgentSessionServices({
         cwd,
         agentDir,
@@ -257,71 +359,7 @@ export class PiSessionHost {
           noSkills: true,
           noPromptTemplates: true,
           noThemes: true,
-          extensionFactories: [
-            createSafetyGuardExtension({
-              workspaceRoot: cwd,
-              getPermissionMode: () => this.permissionMode,
-              onApprovalRequired: async (req) => {
-                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
-                if (this.disposed) {
-                  return false;
-                }
-                this.flushPendingDeltas();
-                return new Promise<boolean>((resolve) => {
-                  this.pendingApprovals.set(req.approvalId, {
-                    sessionId,
-                    toolCallId: req.toolCallId,
-                    resolve,
-                  });
-                  this.emitEvent({
-                    type: "approval_requested",
-                    sessionId,
-                    approval: {
-                      approvalId: req.approvalId,
-                      sessionId,
-                      toolCallId: req.toolCallId,
-                      toolName: req.toolName,
-                      riskLevel: "confirm",
-                      reason: req.reason,
-                      ...(req.command !== undefined ? { command: req.command } : {}),
-                      ...(req.targetPath !== undefined ? { targetPath: req.targetPath } : {}),
-                      createdAt: Date.now(),
-                    },
-                  });
-                });
-              },
-              onBeforeFileMutation: async (ev) => {
-                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
-                await this.onBeforeFileMutation?.({ ...ev, sessionId });
-              },
-              onAfterFileMutation: async (ev) => {
-                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
-                await this.onAfterFileMutation?.({ ...ev, sessionId });
-              },
-              getAfterMutationDiagnostics: (relPath) => this.getAfterMutationDiagnostics?.(relPath),
-              onBlocked: (blocked) => {
-                const sessionId = this.runtime?.session.sessionId ?? sessionManager.getSessionId();
-                this.flushPendingDeltas();
-                this.emitEvent({
-                  type: "tool_blocked",
-                  sessionId,
-                  toolCallId: blocked.toolCallId,
-                  toolName: blocked.toolName,
-                  reason: blocked.reason,
-                });
-              },
-            }),
-            createRulesInjectorExtension({
-              workspaceRoot: cwd,
-              agentDir,
-              getTargetPaths: () => this.getOpenFiles?.() ?? [],
-              getProblemsSummary: () => this.getProblemsSummary?.(),
-            }),
-            createCompactAnchorExtension({
-              workspaceRoot: cwd,
-              getWorkspaceAnchors: () => this.getWorkspaceAnchors?.() ?? [],
-            }),
-          ],
+          extensionFactories,
         },
       });
 
@@ -574,6 +612,11 @@ export class PiSessionHost {
     }
 
     return this.getStateSnapshot();
+  }
+
+  getMcpState(): McpStateSnapshot {
+    const activeTools = this.runtime?.session.getActiveToolNames() ?? [];
+    return this.mcpConfigService.getSnapshot(this.cwd, activeTools);
   }
 
   async runInlineEdit(req: InlineEditRequest): Promise<InlineEditResponse> {
