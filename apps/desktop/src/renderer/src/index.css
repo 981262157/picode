@@ -98,6 +98,11 @@ body,
   background: transparent;
 }
 
+.pc-inline-edit-target {
+  background-color: rgba(248, 81, 73, 0.16);
+  border-left: 2px solid var(--pc-danger);
+}
+
 ::-webkit-scrollbar-thumb {
   background: rgba(121, 121, 121, 0.35);
 }

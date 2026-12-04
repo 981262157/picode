@@ -4,6 +4,8 @@ import type {
   AgentPromptRequest,
   AgentPromptResponse,
   AgentStateSnapshot,
+  InlineEditRequest,
+  InlineEditResponse,
   UpdateAgentConfigRequest,
 } from "./agent.js";
 import type {
@@ -96,6 +98,7 @@ export const IPC_CHANNELS = {
   AGENT_NEW_SESSION: "picode:agent:newSession",
   AGENT_RESOLVE_APPROVAL: "picode:agent:resolveApproval",
   AGENT_UPDATE_CONFIG: "picode:agent:updateConfig",
+  AGENT_INLINE_EDIT: "picode:agent:inlineEdit",
   AGENT_STREAM_EVENT: "picode:agent:streamEvent",
   CHANGESET_GET_SNAPSHOT: "picode:changeset:getSnapshot",
   CHANGESET_ACCEPT_FILE: "picode:changeset:acceptFile",
@@ -186,6 +189,7 @@ export interface PicodeBridge {
   newAgentSession: () => Promise<AgentStateSnapshot>;
   resolveAgentApproval: (req: ResolveApprovalRequest) => Promise<void>;
   updateAgentConfig: (req: UpdateAgentConfigRequest) => Promise<AgentStateSnapshot>;
+  runInlineEdit: (req: InlineEditRequest) => Promise<InlineEditResponse>;
   onAgentEvent: (listener: (event: AgentStreamEvent) => void) => () => void;
   getChangeSetSnapshot: () => Promise<ChangeSetSnapshot>;
   acceptFileChange: (req: ChangeSetFileActionRequest) => Promise<ChangeSetMutationResult>;

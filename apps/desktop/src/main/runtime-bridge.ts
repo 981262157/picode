@@ -10,6 +10,8 @@ import {
   type AgentStateSnapshot,
   type AgentStreamEvent,
   type BuilderStateSnapshot,
+  type InlineEditRequest,
+  type InlineEditResponse,
   isSameNormalizedPath,
   type ListContextMentionsResponse,
   type ResolveApprovalRequest,
@@ -159,6 +161,11 @@ export class DesktopRuntimeBridge {
   async updateConfig(req: UpdateAgentConfigRequest): Promise<AgentStateSnapshot> {
     const host = await this.ensureHost();
     return host.updateConfig(req);
+  }
+
+  async runInlineEdit(req: InlineEditRequest): Promise<InlineEditResponse> {
+    const host = await this.ensureHost();
+    return host.runInlineEdit(req);
   }
 
   private async ensureBuilderOrchestrator(): Promise<BuilderOrchestrator> {

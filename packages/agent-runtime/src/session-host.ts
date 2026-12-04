@@ -15,9 +15,12 @@ import type {
   AgentPromptResponse,
   AgentStateSnapshot,
   AgentStreamEvent,
+  InlineEditRequest,
+  InlineEditResponse,
   ThinkingLevel,
   UpdateAgentConfigRequest,
 } from "@picode/protocol";
+import { runPiInlineEdit } from "./inline-edit.js";
 import { createCompactAnchorExtension } from "./inline-extensions/compact-anchor.js";
 import { createRulesInjectorExtension } from "./inline-extensions/rules-injector.js";
 import {
@@ -571,6 +574,18 @@ export class PiSessionHost {
     }
 
     return this.getStateSnapshot();
+  }
+
+  async runInlineEdit(req: InlineEditRequest): Promise<InlineEditResponse> {
+    const activeModel = this.runtime?.session.model;
+    return runPiInlineEdit({
+      settingsService: this.settingsService,
+      workspaceRoot: this.cwd,
+      agentDir: this.agentDir,
+      preferredProvider: activeModel?.provider,
+      preferredModelId: activeModel?.id,
+      req,
+    });
   }
 
   async setWorkspaceRoot(cwd: string): Promise<AgentStateSnapshot> {

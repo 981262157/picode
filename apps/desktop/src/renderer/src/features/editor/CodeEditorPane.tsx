@@ -1,6 +1,7 @@
 import { isSameNormalizedPath } from "@picode/protocol";
 import type * as Monaco from "monaco-editor";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n";
 import { ensureMonacoSetup } from "../../monaco-setup";
 import { useChangeSetStore } from "../../stores/changeset-store";
@@ -11,12 +12,22 @@ import { useWorkspaceStore } from "../../stores/workspace-store";
 import { DiffReviewPane } from "./DiffReviewPane";
 import { applyDiagnosticsMarkersToModels } from "./diagnostics-markers";
 import { EditorTabs } from "./EditorTabs";
+import { InlineEditWidget } from "./InlineEditWidget";
+import { extractMonacoInlineContext, type InlineEditContextSlice } from "./inline-edit";
 import { inferMonacoLanguage } from "./language-map";
 import {
   LspDocumentSyncManager,
   registerMonacoLspProviders,
   toWorkspaceModelUri,
 } from "./lsp-providers";
+
+interface ActiveInlineEditSession {
+  relPath: string;
+  slice: InlineEditContextSlice;
+  loading: boolean;
+  replacementText: string | null;
+  errorMessage: string | null;
+}
 
 export function CodeEditorPane() {
   const t = useI18n();
@@ -48,6 +59,98 @@ export function CodeEditorPane() {
   const activeDiffEntry = activeDiffRelPath
     ? (changeSetFiles.find((file) => isSameNormalizedPath(file.relPath, activeDiffRelPath)) ?? null)
     : null;
+
+  const [inlineSession, setInlineSession] = useState<ActiveInlineEditSession | null>(null);
+  const [inlinePortalEl, setInlinePortalEl] = useState<HTMLDivElement | null>(null);
+  const inlineDecorationsRef = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
+
+  const openInlineEditSession = useCallback(() => {
+    const editor = editorRef.current;
+    const relPath = attachedPathRef.current;
+    const model = editor?.getModel();
+    if (!editor || !relPath || !model) return;
+    const slice = extractMonacoInlineContext(model, editor.getSelection(), 50);
+    setInlineSession({
+      relPath,
+      slice,
+      loading: false,
+      replacementText: null,
+      errorMessage: null,
+    });
+  }, []);
+
+  const closeInlineEditSession = useCallback(() => {
+    setInlineSession(null);
+    inlineDecorationsRef.current?.clear();
+    editorRef.current?.focus();
+  }, []);
+
+  const handleGenerateInlineEdit = useCallback(
+    async (instruction: string) => {
+      if (!inlineSession) return;
+      const diagnostics = useDiagnosticsStore
+        .getState()
+        .snapshot.items.filter((item) => isSameNormalizedPath(item.file, inlineSession.relPath))
+        .map(
+          (item) => `${item.file}:${item.line}:${item.column} [${item.severity}] ${item.message}`,
+        );
+
+      setInlineSession((prev) => (prev ? { ...prev, loading: true, errorMessage: null } : null));
+      try {
+        const res = await window.picodeBridge.runInlineEdit({
+          relPath: inlineSession.relPath,
+          instruction,
+          selectionText: inlineSession.slice.selectionText,
+          prefixContext: inlineSession.slice.prefixContext,
+          suffixContext: inlineSession.slice.suffixContext,
+          startLine: inlineSession.slice.startLine,
+          endLine: inlineSession.slice.endLine,
+          fileDiagnostics: diagnostics,
+        });
+        setInlineSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                loading: false,
+                replacementText: res.replacementText,
+              }
+            : null,
+        );
+      } catch (err) {
+        setInlineSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                loading: false,
+                errorMessage: err instanceof Error ? err.message : String(err),
+              }
+            : null,
+        );
+      }
+    },
+    [inlineSession],
+  );
+
+  const handleAcceptInlineEdit = useCallback(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!editor || !monaco || !model || !inlineSession || inlineSession.replacementText === null) {
+      return;
+    }
+    const { startLine, startColumn, endLine, endColumn } = inlineSession.slice;
+    const range = new monaco.Range(startLine, startColumn, endLine, endColumn);
+    editor.pushUndoStop();
+    editor.executeEdits("picode-inline-edit", [
+      {
+        range,
+        text: inlineSession.replacementText,
+        forceMoveMarkers: true,
+      },
+    ]);
+    editor.pushUndoStop();
+    closeInlineEditSession();
+  }, [closeInlineEditSession, inlineSession]);
 
   useEffect(() => {
     const monaco = ensureMonacoSetup();
@@ -125,6 +228,22 @@ export function CodeEditorPane() {
       void useRunStore.getState().stopRun();
     });
 
+    const onInlineEditShortcut = () => {
+      const currentRelPath = attachedPathRef.current;
+      const model = editor.getModel();
+      if (!currentRelPath || !model) return;
+      const slice = extractMonacoInlineContext(model, editor.getSelection(), 50);
+      setInlineSession({
+        relPath: currentRelPath,
+        slice,
+        loading: false,
+        replacementText: null,
+        errorMessage: null,
+      });
+    };
+
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, onInlineEditShortcut);
+
     const onWindowKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -143,6 +262,8 @@ export function CodeEditorPane() {
 
     return () => {
       window.removeEventListener("keydown", onWindowKeyDown);
+      inlineDecorationsRef.current?.clear();
+      inlineDecorationsRef.current = null;
       lspProvidersDisposable.dispose();
       lspSync.dispose();
       lspSyncRef.current = null;
@@ -310,6 +431,85 @@ export function CodeEditorPane() {
 
   useEffect(() => {
     const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco || !inlineSession) {
+      inlineDecorationsRef.current?.clear();
+      setInlinePortalEl(null);
+      return;
+    }
+
+    if (
+      !inlineSession.relPath ||
+      !activeTabPath ||
+      !isSameNormalizedPath(inlineSession.relPath, activeTabPath)
+    ) {
+      inlineDecorationsRef.current?.clear();
+      setInlinePortalEl(null);
+      return;
+    }
+
+    const domNode = document.createElement("div");
+    domNode.style.zIndex = "50";
+    setInlinePortalEl(domNode);
+
+    const widget: Monaco.editor.IContentWidget = {
+      getId: () => "picode.inlineEdit.widget",
+      getDomNode: () => domNode,
+      getPosition: () => ({
+        position: {
+          lineNumber: inlineSession.slice.endLine,
+          column: 1,
+        },
+        preference: [
+          monaco.editor.ContentWidgetPositionPreference.BELOW,
+          monaco.editor.ContentWidgetPositionPreference.ABOVE,
+        ],
+      }),
+    };
+
+    editor.addContentWidget(widget);
+    if (!inlineDecorationsRef.current) {
+      inlineDecorationsRef.current = editor.createDecorationsCollection();
+    }
+    inlineDecorationsRef.current.set([
+      {
+        range: new monaco.Range(inlineSession.slice.startLine, 1, inlineSession.slice.endLine, 1),
+        options: {
+          isWholeLine: true,
+          className: "pc-inline-edit-target",
+        },
+      },
+    ]);
+
+    return () => {
+      editor.removeContentWidget(widget);
+      inlineDecorationsRef.current?.clear();
+    };
+  }, [activeTabPath, inlineSession]);
+
+  useEffect(() => {
+    if (!inlineSession) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeInlineEditSession();
+      } else if (
+        e.key === "Tab" &&
+        inlineSession.replacementText !== null &&
+        !inlineSession.loading
+      ) {
+        e.preventDefault();
+        handleAcceptInlineEdit();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [closeInlineEditSession, handleAcceptInlineEdit, inlineSession]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
     if (!editor || !pendingReveal || !activeTabPath) return;
     if (!isSameNormalizedPath(activeTabPath, pendingReveal.relPath)) return;
 
@@ -355,6 +555,14 @@ export function CodeEditorPane() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-testid="inline-edit-trigger-btn"
+              onClick={openInlineEditSession}
+              className="rounded-[2px] border border-[var(--pc-border-strong)] px-2 py-0.5 text-[11px] text-[var(--pc-text)] hover:bg-[var(--pc-bg-hover)] hover:text-[var(--pc-text-bright)]"
+            >
+              {t.editor.inlineEditShortcut}
+            </button>
             <button
               type="button"
               data-testid="save-tab-btn"
@@ -422,6 +630,23 @@ export function CodeEditorPane() {
           </div>
         )}
       </div>
+      {inlinePortalEl &&
+        inlineSession &&
+        createPortal(
+          <InlineEditWidget
+            relPath={inlineSession.relPath}
+            startLine={inlineSession.slice.startLine}
+            endLine={inlineSession.slice.endLine}
+            originalText={inlineSession.slice.selectionText}
+            replacementText={inlineSession.replacementText}
+            loading={inlineSession.loading}
+            errorMessage={inlineSession.errorMessage}
+            onGenerate={(inst) => void handleGenerateInlineEdit(inst)}
+            onAccept={handleAcceptInlineEdit}
+            onCancel={closeInlineEditSession}
+          />,
+          inlinePortalEl,
+        )}
     </div>
   );
 }

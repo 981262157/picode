@@ -55,6 +55,13 @@ export const enMessages = {
     welcomeSubtitleNoWorkspace: "Open a local folder to browse files and start coding.",
     tooLargeNotice: (sizeMb: string) => `File is too large (${sizeMb} MB) to open in the editor.`,
     binaryNotice: "Binary file detected. Text rendering skipped.",
+    inlineEditShortcut: "Inline Edit (Ctrl+K)",
+    inlineEditTitle: "Inline Edit",
+    inlineEditPlaceholder: "Describe how to modify this selection...",
+    inlineEditGenerate: "Generate",
+    inlineEditGenerating: "Editing...",
+    inlineEditAccept: "Accept (Tab)",
+    inlineEditDiscard: "Discard (Esc)",
   },
   status: {
     probing: "Probing runtime...",

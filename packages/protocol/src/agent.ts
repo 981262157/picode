@@ -94,3 +94,21 @@ export const AgentStateSnapshotSchema = Type.Object({
   contextUsage: Type.Optional(Type.Union([AgentContextUsageSchema, Type.Null()])),
 });
 export type AgentStateSnapshot = Static<typeof AgentStateSnapshotSchema>;
+
+export const InlineEditRequestSchema = Type.Object({
+  relPath: Type.String({ minLength: 1 }),
+  instruction: Type.String({ minLength: 1 }),
+  selectionText: Type.String(),
+  prefixContext: Type.String(),
+  suffixContext: Type.String(),
+  startLine: Type.Integer({ minimum: 1 }),
+  endLine: Type.Integer({ minimum: 1 }),
+  fileDiagnostics: Type.Optional(Type.Array(Type.String())),
+});
+export type InlineEditRequest = Static<typeof InlineEditRequestSchema>;
+
+export const InlineEditResponseSchema = Type.Object({
+  replacementText: Type.String(),
+  modelId: Type.String(),
+});
+export type InlineEditResponse = Static<typeof InlineEditResponseSchema>;

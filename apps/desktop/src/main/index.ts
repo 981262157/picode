@@ -150,7 +150,21 @@ async function runSmokeVerification(
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
 
-        if (body.includes("call_s32_heal")) {
+        if (body.includes("Slice 3.3 inline comment")) {
+          res.write(
+            `data: ${JSON.stringify({
+              id: "chatcmpl-s33-ie",
+              object: "chat.completion.chunk",
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: "assistant", content: "// Inline edited cleanly" },
+                  finish_reason: "stop",
+                },
+              ],
+            })}\n\n`,
+          );
+        } else if (body.includes("call_s32_heal")) {
           res.write(
             `data: ${JSON.stringify({
               id: "chatcmpl-s32-final",
@@ -1329,6 +1343,45 @@ async function runSmokeVerification(
     `);
     const healedFileDisk = readFileSync(join(smokeWorkspace, "solo-math.ts"), "utf8");
 
+    const inlineEditSmoke = await win.webContents.executeJavaScript(`
+      (async () => {
+        const deadline = Date.now() + 8000;
+        document.querySelector('[data-testid="editor-tab"][data-relpath="hello.ts"] button')?.click();
+        await new Promise((r) => setTimeout(r, 80));
+
+        document.querySelector('[data-testid="inline-edit-trigger-btn"]')?.click();
+        while (!document.querySelector('[data-testid="inline-edit-widget"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawInlineWidget = Boolean(document.querySelector('[data-testid="inline-edit-widget"]'));
+        const ieInput = document.querySelector('[data-testid="inline-edit-input"]');
+        if (ieInput instanceof HTMLInputElement) {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          setter?.call(ieInput, "Slice 3.3 inline comment");
+          ieInput.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await new Promise((r) => setTimeout(r, 40));
+        document.querySelector('[data-testid="inline-edit-generate-btn"]')?.click();
+        while (!document.querySelector('[data-testid="inline-edit-preview"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sawInlinePreview = Boolean(document.querySelector('[data-testid="inline-edit-preview"]'));
+        const previewHasAddedLine = (document.querySelector('[data-testid="inline-edit-preview"]')?.textContent ?? "").includes("Inline edited cleanly");
+        document.querySelector('[data-testid="inline-edit-accept-btn"]')?.click();
+        while (document.querySelector('[data-testid="inline-edit-widget"]') && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const widgetClosedAfterAccept = !document.querySelector('[data-testid="inline-edit-widget"]');
+
+        return {
+          sawInlineWidget,
+          sawInlinePreview,
+          previewHasAddedLine,
+          widgetClosedAfterAccept,
+        };
+      })()
+    `);
+
     const menuBarHidden = !win.isMenuBarVisible();
     console.log(
       "ELECTRON_SMOKE_OK",
@@ -1358,6 +1411,7 @@ async function runSmokeVerification(
           ...builderSmoke,
           healedFileDisk,
         },
+        inlineEditSmoke,
         restoredOpenAiMask,
         focusInfo,
         diskSaved,
@@ -1444,6 +1498,10 @@ async function runSmokeVerification(
       builderSmoke.insertedProblemsMention &&
       builderSmoke.builderCompleted &&
       healedFileDisk.includes("return n * 2") &&
+      inlineEditSmoke.sawInlineWidget &&
+      inlineEditSmoke.sawInlinePreview &&
+      inlineEditSmoke.previewHasAddedLine &&
+      inlineEditSmoke.widgetClosedAfterAccept &&
       restoredOpenAiMask &&
       menuBarHidden &&
       smokeResult.tabCount === 2 &&

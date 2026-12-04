@@ -56,6 +56,13 @@ export const zhCnMessages: AppMessages = {
     welcomeSubtitleNoWorkspace: "打开本地文件夹以浏览代码并开始编辑。",
     tooLargeNotice: (sizeMb: string) => `文件过大（${sizeMb} MB），已跳过文本渲染。`,
     binaryNotice: "检测到二进制文件，已跳过文本渲染。",
+    inlineEditShortcut: "内联编辑 (Ctrl+K)",
+    inlineEditTitle: "原地内联编辑",
+    inlineEditPlaceholder: "输入修改要求（回车生成，Tab 接受，Esc 放弃）...",
+    inlineEditGenerate: "生成修改",
+    inlineEditGenerating: "生成中...",
+    inlineEditAccept: "接受 (Tab)",
+    inlineEditDiscard: "放弃 (Esc)",
   },
   status: {
     probing: "检测运行环境中...",

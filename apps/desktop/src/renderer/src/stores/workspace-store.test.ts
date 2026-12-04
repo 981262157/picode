@@ -62,6 +62,7 @@ function createMockBridge(files: Record<string, string>): PicodeBridge {
     newAgentSession: vi.fn(),
     resolveAgentApproval: vi.fn(async () => {}),
     updateAgentConfig: vi.fn(),
+    runInlineEdit: vi.fn(),
     onAgentEvent: vi.fn(() => () => {}),
     getChangeSetSnapshot: vi.fn(),
     acceptFileChange: vi.fn(),

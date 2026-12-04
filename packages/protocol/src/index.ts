@@ -21,6 +21,10 @@ export {
   AgentTextAttachmentSchema,
   type AllowedImageMimeType,
   AllowedImageMimeTypeSchema,
+  type InlineEditRequest,
+  InlineEditRequestSchema,
+  type InlineEditResponse,
+  InlineEditResponseSchema,
   type UpdateAgentConfigRequest,
   UpdateAgentConfigRequestSchema,
 } from "./agent.js";

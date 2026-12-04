@@ -1,3 +1,4 @@
+export { runPiInlineEdit, stripCodeFences } from "./inline-edit.js";
 export {
   buildWorkspaceAnchorsSection,
   type CompactAnchorOptions,

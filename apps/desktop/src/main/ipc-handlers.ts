@@ -5,6 +5,7 @@ import {
   CreateTerminalRequestSchema,
   DeleteCustomProviderRequestSchema,
   DeleteEntryRequestSchema,
+  InlineEditRequestSchema,
   IPC_CHANNELS,
   KillTerminalRequestSchema,
   ListDirRequestSchema,
@@ -292,6 +293,11 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.AGENT_UPDATE_CONFIG, (_event, rawPayload: unknown) => {
     const req = parseSchema(UpdateAgentConfigRequestSchema, rawPayload, "UpdateAgentConfigRequest");
     return runtimeBridge.updateConfig(req);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AGENT_INLINE_EDIT, (_event, rawPayload: unknown) => {
+    const req = parseSchema(InlineEditRequestSchema, rawPayload, "InlineEditRequest");
+    return runtimeBridge.runInlineEdit(req);
   });
 
   ipcMain.handle(IPC_CHANNELS.CHANGESET_GET_SNAPSHOT, () => {
